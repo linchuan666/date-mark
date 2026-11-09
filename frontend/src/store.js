@@ -1,5 +1,5 @@
 import { reactive } from 'vue'
-import { api, setToken, clearToken, setUnauthorizedHandler } from './api'
+import { api, setToken, setRefreshToken, clearToken, setUnauthorizedHandler } from './api'
 import { SAMPLE_VALUES, maskValue, nowStr } from './utils'
 
 // 全局状态（本地缓存 + 登录态），登录后由 loadAll() 从后端填充
@@ -12,11 +12,20 @@ export const state = reactive({
   maskTasks: [],
   currentTenantId: 't1',
   user: null,
-  loaded: false
+  permissions: [],   // 当前用户权限串集合（登录时从后端带回）
+  menus: [],         // 当前用户可访问的菜单树（用于侧边栏动态渲染）
+  loaded: false,
+  booted: false      // 启动恢复是否完成（F5 刷新时用于避免登录页闪现）
 })
 
-// 令牌失效（401）时由 api 层触发：清空登录态回到登录页
-setUnauthorizedHandler(() => { state.user = null })
+// 令牌失效（401 且刷新失败）时由 api 层触发：清空登录态与本地持久化，回到登录页
+setUnauthorizedHandler(() => {
+  state.user = null
+  state.permissions = []
+  state.menus = []
+  localStorage.removeItem('dm_refresh_token')
+  localStorage.removeItem('dm_tenant')
+})
 
 // ---- 访问器（按当前租户过滤） ----
 export function tenant() { return state.tenants.find((t) => t.id === state.currentTenantId) }
@@ -76,19 +85,56 @@ export function getMaskSamples(task) {
 export async function login(username, password, tenantId) {
   const data = await api.login(username, password)
   setToken(data.token)
+  setRefreshToken(data.refreshToken)
+  localStorage.setItem('dm_refresh_token', data.refreshToken)   // 持久化，F5 刷新不丢登录态
   state.user = data.user
+  state.permissions = (data.user && data.user.permissions) || []
+  state.menus = (data.user && data.user.menus) || []
   state.currentTenantId = tenantId || 't1'
+  localStorage.setItem('dm_tenant', state.currentTenantId)
   await loadAll()
   return data
 }
 
 export function logout() {
   clearToken()
+  localStorage.removeItem('dm_refresh_token')
+  localStorage.removeItem('dm_tenant')
   state.user = null
+  state.permissions = []
+  state.menus = []
+}
+
+// 启动时恢复登录态：用持久化的 refresh token 换新 token + 用户信息（F5 刷新后不丢失）
+export async function restoreSession() {
+  const saved = localStorage.getItem('dm_refresh_token')
+  if (saved) {
+    try {
+      const data = await api.refresh(saved)
+      setToken(data.token)
+      setRefreshToken(data.refreshToken)
+      localStorage.setItem('dm_refresh_token', data.refreshToken)   // refresh token 轮换后回写
+      state.user = data.user
+      state.permissions = (data.user && data.user.permissions) || []
+      state.menus = (data.user && data.user.menus) || []
+      state.currentTenantId = localStorage.getItem('dm_tenant') || 't1'
+      await loadAll()
+    } catch (e) {
+      // refresh token 过期/失效：清空本地状态，回登录页
+      logout()
+    }
+  }
+  state.booted = true
 }
 
 export function switchTenant(id) {
   state.currentTenantId = id
+  localStorage.setItem('dm_tenant', id)
+}
+
+// 判断当前用户是否拥有某权限串（按钮级鉴权用）
+export function hasPerm(perm) {
+  return !!perm && state.permissions.includes(perm)
 }
 
 export async function loadAll() {

@@ -7,20 +7,23 @@ import { state, tenant, switchTenant, logout as doLogout } from '../store'
 const route = useRoute()
 const router = useRouter()
 
-const NAV = [
-  { key: 'dashboard', label: '控制台', icon: 'grid', group: '总览' },
-  { key: 'datasources', label: '数据源管理', icon: 'database', group: '数据接入' },
-  { key: 'discovery-rules', label: '发现规则', icon: 'sliders', group: '敏感数据发现' },
-  { key: 'discovery-tasks', label: '发现任务', icon: 'search', group: '敏感数据发现' },
-  { key: 'mask-rules', label: '脱敏规则', icon: 'shield', group: '脱敏管理' },
-  { key: 'mask-tasks', label: '脱敏任务', icon: 'key', group: '脱敏管理' },
-  { key: 'tasks', label: '任务中心', icon: 'list', group: '运维中心' }
-]
+// 菜单路径 -> 图标（sys_menu 表没有 icon 列，图标由前端按 path 映射）
+const MENU_ICONS = {
+  '/dashboard': 'grid',
+  '/datasources': 'database',
+  '/discovery-rules': 'sliders',
+  '/discovery-tasks': 'search',
+  '/mask-rules': 'shield',
+  '/mask-tasks': 'key',
+  '/tasks': 'list',
+  '/users': 'user',
+  '/roles': 'shield'
+}
 const PAGE_TITLE = {
   dashboard: '控制台', datasources: '数据源管理', 'discovery-rules': '敏感数据发现 · 规则',
   'discovery-tasks': '敏感数据发现 · 任务', 'discovery-task': '发现任务详情',
   'mask-rules': '脱敏管理 · 规则', 'mask-tasks': '脱敏管理 · 任务', 'mask-task': '脱敏任务详情',
-  tasks: '任务中心'
+  tasks: '任务中心', users: '系统管理 · 用户', roles: '系统管理 · 角色'
 }
 
 const viewKey = computed(() => route.path.split('/')[1] || 'dashboard')
@@ -30,9 +33,17 @@ const activeNav = computed(() => {
   if (viewKey.value === 'mask-task') return 'mask-tasks'
   return viewKey.value
 })
+// 由后端返回的菜单树动态生成侧边栏：M 目录名 = 分组标题，C 菜单 = 分组内的菜单项
 const groups = computed(() => {
   const g = {}
-  NAV.forEach((n) => { (g[n.group] = g[n.group] || []).push(n) })
+  for (const dir of state.menus || []) {
+    const items = (dir.children || []).map((c) => ({
+      key: (c.path || '').replace(/^\//, ''),
+      label: c.name,
+      icon: MENU_ICONS[c.path] || 'grid'
+    }))
+    g[dir.name] = items
+  }
   return g
 })
 const currentTenant = computed(() => tenant())

@@ -37,7 +37,7 @@ function remove(id) {
         <p class="page-desc">管理脱敏平台接入的数据源，支持 MySQL / Oracle / StarRocks / Hive(Spark)</p>
       </div>
       <div class="page-actions">
-        <button class="btn btn-primary" @click="openCreate"><Icon name="plus" :size="16" />新增数据源</button>
+        <button class="btn btn-primary" v-permission="'datasource:add'" @click="openCreate"><Icon name="plus" :size="16" />新增数据源</button>
       </div>
     </div>
 
@@ -58,8 +58,8 @@ function remove(id) {
               <td>
                 <div class="actions">
                   <button class="icon-btn" title="测试连接" @click="testConn(d.id)"><Icon name="link" :size="16" /></button>
-                  <button class="icon-btn" title="编辑" @click="openEdit(d.id)"><Icon name="edit" :size="16" /></button>
-                  <button class="icon-btn danger" title="删除" @click="remove(d.id)"><Icon name="trash" :size="16" /></button>
+                  <button class="icon-btn" v-permission="'datasource:edit'" title="编辑" @click="openEdit(d.id)"><Icon name="edit" :size="16" /></button>
+                  <button class="icon-btn danger" v-permission="'datasource:delete'" title="删除" @click="remove(d.id)"><Icon name="trash" :size="16" /></button>
                 </div>
               </td>
             </tr>

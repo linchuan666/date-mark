@@ -3,6 +3,7 @@ package com.datamask.controller;
 import com.datamask.common.Result;
 import com.datamask.domain.vo.resp.LoginResponseVo;
 import com.datamask.dto.LoginDTO;
+import com.datamask.dto.RefreshDTO;
 import com.datamask.service.LoginService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -24,6 +25,15 @@ public class LoginController {
         LoginResponseVo loginResponse = loginService.login(loginDTO);
         return Result.success("登录成功",loginResponse);
     }
+
+    //刷新令牌（无感续期）
+    @Operation(summary = "刷新令牌", description = "用 refresh token 换取新的 access token")
+    @PostMapping("/refresh")
+    public Result<LoginResponseVo> refresh(@Valid @RequestBody RefreshDTO refreshDTO) {
+        LoginResponseVo loginResponse = loginService.refresh(refreshDTO);
+        return Result.success("刷新成功", loginResponse);
+    }
+
     //登出
     @Operation(summary = "用户登出", description = "用户登出接口")
     @PostMapping("/logout")
