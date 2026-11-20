@@ -11,9 +11,9 @@ import { confirmDialog } from '../confirm'
 const router = useRouter()
 const wizardOpen = ref(false)
 
-function trigger(id) {
+async function trigger(id) {
   const t = findMaskTask(id)
-  triggerMask(id)
+  try { await triggerMask(id) } catch (err) { toast(err.message, 'error'); return }
   toast('任务已触发：' + t.name, 'info')
 }
 

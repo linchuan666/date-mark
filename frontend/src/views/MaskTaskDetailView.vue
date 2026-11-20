@@ -14,7 +14,10 @@ const src = computed(() => (t.value ? findSource(t.value.sourceId) : null))
 const samples = computed(() => (t.value && t.value.status === 'success' ? getMaskSamples(t.value) : []))
 
 function ruleOf(fr) { return maskRuleById(fr.ruleId) }
-function trigger() { triggerMask(t.value.id); toast('任务已触发：' + t.value.name, 'info') }
+async function trigger() {
+  try { await triggerMask(t.value.id) } catch (err) { toast(err.message, 'error'); return }
+  toast('任务已触发：' + t.value.name, 'info')
+}
 </script>
 
 <template>

@@ -2,12 +2,14 @@
 import { ref } from 'vue'
 import Icon from '../components/Icon.vue'
 import DataSourceForm from '../components/DataSourceForm.vue'
-import { dsList, findSource, deleteDataSource, testConnection } from '../store'
+import DataSourceMeta from '../components/DataSourceMeta.vue'
+import { dsList, findSource, deleteDataSource, testConnection, reloadDataSources } from '../store'
 import { DS_TYPES, DS_TYPE_ICON, connMeta, esc } from '../utils'
 import { toast } from '../toast'
 import { confirmDialog } from '../confirm'
 
 const modal = ref(null)
+const metaDs = ref(null)
 
 function openCreate() { modal.value = { ds: null } }
 function openEdit(id) { modal.value = { ds: findSource(id) } }
@@ -16,9 +18,16 @@ function onSaved() { modal.value = null }
 async function testConn(id) {
   const d = findSource(id)
   toast('正在测试连接 ' + d.host + ':' + d.port + ' ...', 'info')
-  const ok = await testConnection(id)
-  toast(ok ? '连接成功：' + d.host + ':' + d.port + '/' + d.database : '连接失败：连接超时（模拟结果）', ok ? 'success' : 'error')
+  try {
+    const res = await testConnection(id)
+    toast(res.success ? ('连接成功：' + d.host + ':' + d.port + '/' + d.database) : ('连接失败：' + res.message), res.success ? 'success' : 'error')
+  } catch (e) {
+    toast(e.message, 'error')
+  }
 }
+
+function openMeta(id) { metaDs.value = findSource(id) }
+async function onSynced() { await reloadDataSources() }
 
 function remove(id) {
   const d = findSource(id)
@@ -49,14 +58,15 @@ function remove(id) {
           </thead>
           <tbody>
             <tr v-for="d in dsList()" :key="d.id">
-              <td><div class="cell-main">{{ d.name }}</div><div class="cell-sub">{{ d.desc }}</div></td>
+              <td><div class="cell-main">{{ d.name }}</div><div class="cell-sub">{{ d.description }}</div></td>
               <td><span class="badge" :class="DS_TYPES[d.type] || 'badge-gray'"><Icon :name="DS_TYPE_ICON[d.type] || 'database'" :size="13" />{{ d.type }}</span></td>
               <td class="mono">{{ d.host }}:{{ d.port }}</td>
               <td class="mono">{{ d.database }}</td>
               <td><span class="badge" :class="connMeta(d.status)[0]"><span class="dot"></span>{{ connMeta(d.status)[1] }}</span></td>
-              <td class="num" style="color:var(--text-3)">{{ d.tables.length }} 张表</td>
+              <td class="num" style="color:var(--text-3)">{{ d.tableCount || 0 }} 张表</td>
               <td>
                 <div class="actions">
+                  <button class="icon-btn" title="读取元数据" @click="openMeta(d.id)"><Icon name="search" :size="16" /></button>
                   <button class="icon-btn" title="测试连接" @click="testConn(d.id)"><Icon name="link" :size="16" /></button>
                   <button class="icon-btn" v-permission="'datasource:edit'" title="编辑" @click="openEdit(d.id)"><Icon name="edit" :size="16" /></button>
                   <button class="icon-btn danger" v-permission="'datasource:delete'" title="删除" @click="remove(d.id)"><Icon name="trash" :size="16" /></button>
@@ -72,5 +82,6 @@ function remove(id) {
     </div>
 
     <DataSourceForm v-if="modal" :ds="modal.ds" @close="modal = null" @saved="onSaved" />
+    <DataSourceMeta v-if="metaDs" :ds="metaDs" @close="metaDs = null" @synced="onSynced" />
   </div>
 </template>

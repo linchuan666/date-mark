@@ -14,8 +14,18 @@ const src = computed(() => (t.value ? findSource(t.value.sourceId) : null))
 const res = computed(() => (t.value && t.value.status === 'success' ? getDiscoveryResult(t.value) : null))
 const ruleNames = computed(() => (t.value ? t.value.ruleIds.map((id) => { const r = discRuleById(id); return r ? r.name : id }) : []))
 
-function trigger() { triggerDiscovery(t.value.id); toast('任务已触发：' + t.value.name, 'info') }
-function retry() { retryDiscovery(t.value.id); toast('任务重试中：' + t.value.name, 'info') }
+async function trigger() {
+  try {
+    const saved = await triggerDiscovery(t.value.id)
+    toast(saved.status === 'success' ? '任务执行完成' : ('任务执行失败：' + (saved.error || '')), saved.status === 'success' ? 'success' : 'warning')
+  } catch (err) { toast(err.message, 'error') }
+}
+async function retry() {
+  try {
+    const saved = await retryDiscovery(t.value.id)
+    toast(saved.status === 'success' ? '任务执行完成' : ('任务执行失败：' + (saved.error || '')), saved.status === 'success' ? 'success' : 'warning')
+  } catch (err) { toast(err.message, 'error') }
+}
 </script>
 
 <template>
@@ -85,6 +95,6 @@ function retry() { retryDiscovery(t.value.id); toast('任务重试中：' + t.va
     </template>
     <div v-else-if="t.status === 'running'" class="callout callout-info"><Icon name="activity" :size="18" /><div><span class="callout-title">任务执行中…</span> 正在扫描数据源，进度将实时更新，完成后自动生成发现结果。</div></div>
     <div v-else-if="t.status === 'pending'" class="callout callout-info"><Icon name="clock" :size="18" /><div><span class="callout-title">任务待执行。</span> 该任务为定时任务，可点击下方「立即触发」开始执行。</div></div>
-    <div v-else-if="t.status === 'failed'" class="callout callout-warn"><Icon name="alert" :size="18" /><div><span class="callout-title">任务执行失败。</span> 数据源连接异常（模拟），请检查数据源连接状态后重试。</div></div>
+    <div v-else-if="t.status === 'failed'" class="callout callout-warn"><Icon name="alert" :size="18" /><div><span class="callout-title">任务执行失败。</span> {{ t.error || '请检查数据源连接状态后重试。' }}</div></div>
   </div>
 </template>

@@ -3,6 +3,7 @@ import { reactive, ref } from 'vue'
 import Modal from './Modal.vue'
 import Icon from './Icon.vue'
 import { saveDataSource, state } from '../store'
+import { api } from '../api'
 import { toast } from '../toast'
 
 const props = defineProps({ ds: { type: Object, default: null } })
@@ -15,8 +16,8 @@ const form = reactive({
   port: props.ds ? props.ds.port : 3306,
   database: props.ds ? props.ds.database : '',
   username: props.ds ? props.ds.username : '',
-  password: props.ds ? props.ds.password : '',
-  desc: props.ds ? (props.ds.desc || '') : ''
+  password: '',
+  description: props.ds ? (props.ds.description || '') : ''
 })
 const testState = ref(props.ds ? props.ds.status : 'unknown')
 const testing = ref(false)
@@ -24,17 +25,23 @@ const saving = ref(false)
 
 const TYPES = ['MySQL', 'Oracle', 'StarRocks', 'Hive']
 
-function testConn() {
+async function testConn() {
   if (!form.host || !form.port || !form.database) { toast('请先填写主机、端口、数据库名', 'warning'); return }
   toast('正在测试连接 ' + form.host + ':' + form.port + ' ...', 'info')
   testing.value = true
-  setTimeout(() => {
-    const ok = Math.random() > 0.2
-    testState.value = ok ? 'connected' : 'error'
+  try {
+    const res = await api.testDataSourceConfig({
+      type: form.type, host: form.host, port: form.port,
+      database: form.database, username: form.username, password: form.password
+    })
+    testState.value = res.success ? 'connected' : 'error'
+    toast(res.message || (res.success ? '连接成功' : '连接失败'), res.success ? 'success' : 'error')
+  } catch (e) {
+    testState.value = 'error'
+    toast(e.message, 'error')
+  } finally {
     testing.value = false
-    if (ok) toast('连接成功：' + form.host + ':' + form.port + '/' + form.database, 'success')
-    else toast('连接失败：认证失败或网络超时（模拟）', 'error')
-  }, 600)
+  }
 }
 
 async function save() {
@@ -47,10 +54,8 @@ async function save() {
     port: form.port || 3306,
     database: form.database,
     username: form.username,
-    password: form.password || '******',
-    desc: form.desc || '—',
-    status: testState.value,
-    tables: props.ds ? props.ds.tables : []
+    password: form.password,
+    description: form.description || ''
   }
   saving.value = true
   try {
@@ -87,12 +92,12 @@ async function save() {
         <label class="field"><span class="field-label">端口 <span class="req">*</span></span><input v-model.number="form.port" class="input" type="number" placeholder="3306" /></label>
         <label class="field"><span class="field-label">数据库名 <span class="req">*</span></span><input v-model="form.database" class="input" type="text" placeholder="crm_order" /></label>
         <label class="field"><span class="field-label">用户名 <span class="req">*</span></span><input v-model="form.username" class="input" type="text" placeholder="mask_reader" /></label>
-        <label class="field span-2"><span class="field-label">密码</span><input v-model="form.password" class="input" type="password" placeholder="数据库密码" /></label>
-        <label class="field span-2"><span class="field-label">备注</span><input v-model="form.desc" class="input" type="text" placeholder="数据源描述（可选）" /></label>
+        <label class="field span-2"><span class="field-label">密码{{ ds ? '（留空保持不变）' : '' }}</span><input v-model="form.password" class="input" type="password" placeholder="数据库密码" /></label>
+        <label class="field span-2"><span class="field-label">备注</span><input v-model="form.description" class="input" type="text" placeholder="数据源描述（可选）" /></label>
       </div>
       <div class="callout callout-info" style="margin-top:6px">
         <Icon name="info" :size="16" />
-        <div><span class="callout-title">说明：</span>「测试连接」为前端模拟结果，不会真正访问数据库。</div>
+        <div><span class="callout-title">说明：</span>「测试连接」会真实访问数据库，请确保后端能访问该主机。</div>
       </div>
     </div>
     <div class="modal-foot" style="justify-content:space-between">

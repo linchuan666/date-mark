@@ -3,6 +3,7 @@ import { computed, reactive, ref } from 'vue'
 import Modal from './Modal.vue'
 import Icon from './Icon.vue'
 import { dsList, discRules, findSource, createDiscoveryTask, state } from '../store'
+import { api } from '../api'
 import { connMeta, sensitiveCount, nowStr } from '../utils'
 import { toast } from '../toast'
 
@@ -10,6 +11,11 @@ const emit = defineEmits(['close', 'saved'])
 
 const w = reactive({ step: 1, sourceId: null, tableIds: [], ruleIds: [], schedule: 'immediate', cron: '0 2 * * *' })
 const saving = ref(false)
+const tables = ref([])
+const loadingTables = ref(false)
+const q = ref('')                                        // 搜索关键字
+const sort = reactive({ by: 'tableName', order: 'asc' }) // 排序字段 + 方向
+let searchTimer = null
 
 const src = computed(() => findSource(w.sourceId))
 const steps = [
@@ -18,10 +24,45 @@ const steps = [
 const CRON_PRESETS = [['每天 02:00', '0 2 * * *'], ['每小时', '0 * * * *'], ['每周一 03:00', '0 3 * * 1']]
 
 function stepClass(n) { return n < w.step ? 'is-done' : n === w.step ? 'is-active' : '' }
-function pickSource(id) { w.sourceId = id; w.tableIds = [] }
-function toggleTable(id) { const i = w.tableIds.indexOf(id); if (i >= 0) w.tableIds.splice(i, 1); else w.tableIds.push(id) }
+async function pickSource(id) {
+  w.sourceId = id
+  w.tableIds = []
+  q.value = ''
+  sort.by = 'tableName'
+  sort.order = 'asc'
+  await reload()
+}
+async function reload() {
+  loadingTables.value = true
+  try {
+    tables.value = await api.listDataSourceTables(w.sourceId, { keyword: q.value, sortBy: sort.by, sortOrder: sort.order })
+  } catch (e) { toast(e.message, 'error') }
+  finally { loadingTables.value = false }
+}
+// 输入防抖：停顿 300ms 后再请求，避免每敲一个字就打一次后端
+function onSearch() {
+  clearTimeout(searchTimer)
+  searchTimer = setTimeout(reload, 300)
+}
+// 点表头切换排序方向；换字段时默认升序
+function sortByCol(col) {
+  if (sort.by === col) sort.order = sort.order === 'asc' ? 'desc' : 'asc'
+  else { sort.by = col; sort.order = 'asc' }
+  reload()
+}
+function toggleTable(name) { const i = w.tableIds.indexOf(name); if (i >= 0) w.tableIds.splice(i, 1); else w.tableIds.push(name) }
 function toggleRule(id) { const i = w.ruleIds.indexOf(id); if (i >= 0) w.ruleIds.splice(i, 1); else w.ruleIds.push(id) }
 function selectAll() { w.ruleIds = discRules().filter((r) => r.enabled).map((r) => r.id) }
+// 全选按「当前可见（筛选后）」的表计算：可见表全选则取消这些表，否则把可见表并入已选（保留跨搜索的已选）
+const allTablesSelected = computed(() => tables.value.length > 0 && tables.value.every((t) => w.tableIds.includes(t.tableName)))
+function toggleAllTables() {
+  if (allTablesSelected.value) {
+    w.tableIds = w.tableIds.filter((n) => !tables.value.some((t) => t.tableName === n))
+  } else {
+    const visible = tables.value.map((t) => t.tableName)
+    w.tableIds = Array.from(new Set([...w.tableIds, ...visible]))
+  }
+}
 function setSched(s) { w.schedule = s }
 function setCron(c) { w.cron = c; w.schedule = 'cron' }
 
@@ -42,17 +83,15 @@ async function create() {
     tableIds: w.tableIds.slice(),
     ruleIds: w.ruleIds.slice(),
     schedule: w.schedule,
-    cron: w.schedule === 'cron' ? w.cron : '',
-    status: w.schedule === 'cron' ? 'pending' : 'running',
-    progress: 0,
-    createdAt: nowStr(),
-    finishedAt: null
+    cron: w.schedule === 'cron' ? w.cron : ''
   }
   saving.value = true
   try {
-    await createDiscoveryTask(payload)
+    const saved = await createDiscoveryTask(payload)
     emit('saved')
-    toast(w.schedule === 'cron' ? '定时任务已创建，状态：待执行' : '任务已创建并开始执行', 'success')
+    if (saved.status === 'success') toast('任务已创建并完成扫描', 'success')
+    else if (saved.status === 'failed') toast('任务已创建，但执行失败：' + (saved.error || '未知错误'), 'warning')
+    else toast('定时任务已创建，状态：待执行', 'success')
   } catch (err) {
     toast(err.message, 'error')
   } finally {
@@ -91,13 +130,41 @@ async function create() {
 
       <!-- 步骤 2：选择扫描表 -->
       <template v-else-if="w.step === 2">
-        <div class="field-label" style="margin-bottom:10px">选择 {{ src.name }} 下需要扫描的表</div>
-        <div class="pick-list">
-          <div v-for="t in src.tables" :key="t.id" class="pick-item" @click="toggleTable(t.id)">
-            <label class="checkbox"><input type="checkbox" :checked="w.tableIds.indexOf(t.id) >= 0" /><span class="checkbox-box"></span></label>
-            <div><div class="p-name mono">{{ t.name }}</div><div class="p-desc">{{ t.comment }} · {{ t.rows.toLocaleString() }} 行 · {{ t.columns.length }} 列</div></div>
-            <span class="p-meta badge badge-tag">{{ sensitiveCount(t) }} 敏感列</span>
-          </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+          <div class="field-label" style="margin:0">选择 {{ src.name }} 下需要扫描的表（已选 {{ w.tableIds.length }} 张）</div>
+          <button class="btn btn-ghost btn-sm" @click="toggleAllTables">{{ allTablesSelected ? '取消全选' : '全选' }}</button>
+        </div>
+
+        <div style="display:flex;align-items:center;gap:8px;padding:7px 10px;border:1px solid var(--border-strong);border-radius:8px;background:var(--surface);margin-bottom:10px">
+          <Icon name="search" :size="15" style="color:var(--text-3)" />
+          <input v-model="q" @input="onSearch" class="input" style="border:none;background:transparent;flex:1;padding:0;box-shadow:none" placeholder="搜索表名 / 注释 / 字段…" />
+        </div>
+
+        <div v-if="loadingTables" class="table-empty">正在读取元数据…</div>
+        <div v-else-if="!tables.length" class="table-empty">没有匹配的表，请调整搜索条件</div>
+        <div v-else class="table-wrap" style="max-height:340px;overflow:auto;border:1px solid var(--border);border-radius:10px">
+          <table class="table">
+            <thead>
+              <tr>
+                <th style="width:36px"></th>
+                <th class="th-sort" @click="sortByCol('tableName')">表名 <span class="sort-arrow">{{ sort.by === 'tableName' ? (sort.order === 'asc' ? '↑' : '↓') : '' }}</span></th>
+                <th class="th-sort" @click="sortByCol('tableComment')">注释 <span class="sort-arrow">{{ sort.by === 'tableComment' ? (sort.order === 'asc' ? '↑' : '↓') : '' }}</span></th>
+                <th class="th-sort" style="text-align:right" @click="sortByCol('estimatedRows')">行数 <span class="sort-arrow">{{ sort.by === 'estimatedRows' ? (sort.order === 'asc' ? '↑' : '↓') : '' }}</span></th>
+                <th class="th-sort" style="text-align:right" @click="sortByCol('columnCount')">列数 <span class="sort-arrow">{{ sort.by === 'columnCount' ? (sort.order === 'asc' ? '↑' : '↓') : '' }}</span></th>
+                <th style="text-align:right">敏感列</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="t in tables" :key="t.tableName" style="cursor:pointer" @click="toggleTable(t.tableName)">
+                <td><label class="checkbox" @click.prevent><input type="checkbox" :checked="w.tableIds.includes(t.tableName)" /><span class="checkbox-box"></span></label></td>
+                <td class="mono cell-main">{{ t.tableName }}</td>
+                <td>{{ t.tableComment || '—' }}</td>
+                <td class="num" style="text-align:right">{{ (t.estimatedRows || 0).toLocaleString() }}</td>
+                <td class="num" style="text-align:right">{{ t.columns.length }}</td>
+                <td style="text-align:right"><span class="badge badge-tag">{{ sensitiveCount(t) }}</span></td>
+              </tr>
+            </tbody>
+          </table>
         </div>
       </template>
 
@@ -109,7 +176,7 @@ async function create() {
         </div>
         <div class="pick-list">
           <div v-for="r in discRules()" :key="r.id" class="pick-item" :style="r.enabled ? '' : 'opacity:.45;cursor:not-allowed'" @click="r.enabled && toggleRule(r.id)">
-            <label class="checkbox"><input type="checkbox" :checked="w.ruleIds.indexOf(r.id) >= 0 && r.enabled" :disabled="!r.enabled" /><span class="checkbox-box"></span></label>
+            <label class="checkbox" @click.prevent><input type="checkbox" :checked="w.ruleIds.indexOf(r.id) >= 0 && r.enabled" :disabled="!r.enabled" /><span class="checkbox-box"></span></label>
             <div>
               <div class="p-name">{{ r.name }} <span class="badge" :class="r.builtin ? 'badge-builtin' : 'badge-custom'">{{ r.builtin ? '内置' : '自定义' }}</span></div>
               <div class="p-desc mono">{{ r.regex }}</div>
@@ -139,7 +206,7 @@ async function create() {
         </template>
         <div class="callout callout-info" style="margin-top:8px">
           <Icon name="info" :size="16" />
-          <div>任务创建后将{{ w.schedule === 'cron' ? '按 Cron 表达式周期执行，初始状态为「待执行」，可手动触发' : '立即异步执行，页面实时展示进度百分比' }}。</div>
+          <div>任务创建后将{{ w.schedule === 'cron' ? '按 Cron 表达式周期执行，初始状态为「待执行」，可手动触发' : '立即执行扫描并回填敏感字段标记' }}。</div>
         </div>
       </template>
     </div>

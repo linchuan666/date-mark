@@ -11,10 +11,12 @@ import { confirmDialog } from '../confirm'
 const router = useRouter()
 const wizardOpen = ref(false)
 
-function trigger(id) {
+async function trigger(id) {
   const t = findDiscTask(id)
-  triggerDiscovery(id)
-  toast('任务已触发：' + t.name, 'info')
+  try {
+    const saved = await triggerDiscovery(id)
+    toast(saved.status === 'success' ? ('任务执行完成：' + t.name) : ('任务执行失败：' + (saved.error || t.name)), saved.status === 'success' ? 'success' : 'warning')
+  } catch (err) { toast(err.message, 'error') }
 }
 
 function remove(id) {

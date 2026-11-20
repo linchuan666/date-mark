@@ -2,8 +2,9 @@
 import { computed, reactive, ref } from 'vue'
 import Modal from './Modal.vue'
 import Icon from './Icon.vue'
-import { dsList, findSource, sourceTable, createMaskTask, typeName, state } from '../store'
-import { connMeta, sensitiveCount, recommendRule, nowStr } from '../utils'
+import { dsList, findSource, createMaskTask, typeName, state } from '../store'
+import { api } from '../api'
+import { connMeta, sensitiveCount, recommendRule } from '../utils'
 import { toast } from '../toast'
 
 const emit = defineEmits(['close', 'saved'])
@@ -13,9 +14,11 @@ const w = reactive({
   targetDb: '', targetTable: '', schedule: 'immediate', cron: '0 1 * * *'
 })
 const saving = ref(false)
+const tables = ref([])          // 源表元数据（listDataSourceTables 返回，含列）
+const loadingTables = ref(false)
 
 const src = computed(() => findSource(w.sourceId))
-const table = computed(() => sourceTable(src.value, w.sourceTable))
+const table = computed(() => tables.value.find((t) => t.tableName === w.sourceTable))
 const steps = [
   { n: 1, label: '选择源表' }, { n: 2, label: '配置字段规则' }, { n: 3, label: '目标与执行' }
 ]
@@ -24,8 +27,22 @@ function stepClass(n) { return n < w.step ? 'is-done' : n === w.step ? 'is-activ
 function staticMaskRulesFor(sensitiveType) {
   return state.maskRules.filter((r) => r.category === 'static' && r.applicableTypes.indexOf(sensitiveType) >= 0)
 }
-function pickSource(id) { w.sourceId = id; w.sourceTable = null; w.fieldRules = {} }
-function pickTable(id) { w.sourceTable = id; w.fieldRules = {} }
+async function pickSource(id) {
+  w.sourceId = id
+  w.sourceTable = null
+  w.fieldRules = {}
+  w.targetDb = ''
+  w.targetTable = ''
+  tables.value = []
+  await loadTables()
+}
+async function loadTables() {
+  loadingTables.value = true
+  try { tables.value = await api.listDataSourceTables(w.sourceId) }
+  catch (e) { toast(e.message, 'error') }
+  finally { loadingTables.value = false }
+}
+function pickTable(name) { w.sourceTable = name; w.fieldRules = {} }
 function setFieldRule(column, ruleId) { w.fieldRules[column] = ruleId || null }
 function setSched(s) { w.schedule = s }
 
@@ -33,7 +50,7 @@ function applyAutoRecommend() {
   const t = table.value
   if (!t) return
   t.columns.forEach((c) => {
-    if (c.sensitive) { const rid = recommendRule(c.sensitive); if (rid) w.fieldRules[c.name] = rid }
+    if (c.sensitive) { const rid = recommendRule(c.sensitiveType); if (rid) w.fieldRules[c.columnName] = rid }
   })
 }
 function autoRecommend() { applyAutoRecommend(); toast('已根据敏感类型自动推荐脱敏规则', 'success') }
@@ -60,16 +77,14 @@ async function create() {
   const targetTable = w.targetTable || (w.sourceTable + '_masked')
   const targetDb = w.targetDb || (s.database + '_test')
   const fieldRules = t.columns
-    .filter((c) => c.sensitive && w.fieldRules[c.name])
-    .map((c) => ({ column: c.name, columnType: c.type, sensitiveType: c.sensitive, ruleId: w.fieldRules[c.name] }))
+    .filter((c) => c.sensitive && w.fieldRules[c.columnName])
+    .map((c) => ({ column: c.columnName, columnType: c.columnType, sensitiveType: c.sensitiveType, ruleId: w.fieldRules[c.columnName] }))
   const payload = {
     tenantId: state.currentTenantId,
     name: w.sourceTable + ' → ' + targetTable + ' 脱敏',
     sourceId: w.sourceId, sourceTable: w.sourceTable, targetTable, targetDb,
     fieldRules,
-    schedule: w.schedule, cron: w.schedule === 'cron' ? w.cron : '',
-    status: w.schedule === 'cron' ? 'pending' : 'running', progress: 0,
-    createdAt: nowStr(), finishedAt: null
+    schedule: w.schedule, cron: w.schedule === 'cron' ? w.cron : ''
   }
   saving.value = true
   try {
@@ -114,9 +129,11 @@ async function create() {
         <div class="field-label" style="margin:16px 0 10px">选择源表（A 表）</div>
         <div class="pick-list" style="max-height:190px">
           <template v-if="src">
-            <div v-for="t in src.tables" :key="t.id" class="pick-item" @click="pickTable(t.id)">
-              <label class="checkbox"><input type="radio" :checked="w.sourceTable === t.id" /><span class="checkbox-box"></span></label>
-              <div><div class="p-name mono">{{ t.name }}</div><div class="p-desc">{{ t.comment }} · {{ t.rows.toLocaleString() }} 行</div></div>
+            <div v-if="loadingTables" class="table-empty">正在读取元数据…</div>
+            <div v-else-if="!tables.length" class="table-empty">该数据源暂无缓存元数据，请先在「数据源管理」中点击「读取元数据」</div>
+            <div v-for="t in tables" :key="t.tableName" class="pick-item" @click="pickTable(t.tableName)">
+              <label class="checkbox"><input type="radio" :checked="w.sourceTable === t.tableName" /><span class="checkbox-box"></span></label>
+              <div><div class="p-name mono">{{ t.tableName }}</div><div class="p-desc">{{ t.tableComment || '—' }} · {{ (t.estimatedRows || 0).toLocaleString() }} 行</div></div>
               <span class="p-meta badge badge-tag">{{ sensitiveCount(t) }} 敏感列</span>
             </div>
           </template>
@@ -127,24 +144,24 @@ async function create() {
       <!-- 步骤 2：配置字段规则 -->
       <template v-else-if="w.step === 2">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
-          <div class="field-label" style="margin:0">为 {{ table.name }} 的字段配置脱敏规则</div>
+          <div class="field-label" style="margin:0">为 {{ table.tableName }} 的字段配置脱敏规则</div>
           <button class="btn btn-secondary btn-sm" @click="autoRecommend"><Icon name="zap" :size="14" />自动推荐</button>
         </div>
         <div class="pick-list" style="max-height:340px">
-          <div v-for="c in table.columns" :key="c.name" class="pick-item" style="cursor:default" :style="c.sensitive ? '' : 'opacity:.6'">
+          <div v-for="c in table.columns" :key="c.columnName" class="pick-item" style="cursor:default" :style="c.sensitive ? '' : 'opacity:.6'">
             <template v-if="!c.sensitive">
               <label class="checkbox"><input type="checkbox" disabled /><span class="checkbox-box"></span></label>
-              <div><div class="p-name mono">{{ c.name }}</div><div class="p-desc">{{ c.type }}</div></div>
+              <div><div class="p-name mono">{{ c.columnName }}</div><div class="p-desc">{{ c.columnType }}</div></div>
               <span class="badge badge-gray">非敏感 · 不脱敏</span>
             </template>
             <template v-else>
               <div style="flex:1;display:flex;align-items:center;gap:10px">
-                <div style="min-width:150px"><div class="p-name mono">{{ c.name }}</div><div class="p-desc">{{ c.type }}</div></div>
-                <span class="match-chip">{{ typeName(c.sensitive) }}</span>
+                <div style="min-width:150px"><div class="p-name mono">{{ c.columnName }}</div><div class="p-desc">{{ c.columnType }}</div></div>
+                <span class="match-chip">{{ typeName(c.sensitiveType) }}</span>
                 <div class="select-wrap" style="flex:1;max-width:280px;margin-left:auto">
-                  <select class="input" style="padding:6px 30px 6px 10px;font-size:12.5px" :value="w.fieldRules[c.name] || ''" @change="setFieldRule(c.name, $event.target.value)">
+                  <select class="input" style="padding:6px 30px 6px 10px;font-size:12.5px" :value="w.fieldRules[c.columnName] || ''" @change="setFieldRule(c.columnName, $event.target.value)">
                     <option value="">— 不脱敏 —</option>
-                    <option v-for="r in staticMaskRulesFor(c.sensitive)" :key="r.id" :value="r.id">{{ r.name }}</option>
+                    <option v-for="r in staticMaskRulesFor(c.sensitiveType)" :key="r.id" :value="r.id">{{ r.name }}</option>
                   </select>
                   <span class="select-chevron"></span>
                 </div>

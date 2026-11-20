@@ -1,6 +1,5 @@
 import { reactive } from 'vue'
 import { api, setToken, setRefreshToken, clearToken, setUnauthorizedHandler } from './api'
-import { SAMPLE_VALUES, maskValue, nowStr } from './utils'
 
 // 全局状态（本地缓存 + 登录态），登录后由 loadAll() 从后端填充
 export const state = reactive({
@@ -44,39 +43,19 @@ export function typeName(type) {
   return r ? r.name : type
 }
 
-// ---- 结果计算（懒计算 + 缓存到任务对象上） ----
+// ---- 结果计算（发现结果由后端执行时写入任务对象，这里直接返回） ----
 export function getDiscoveryResult(task) {
-  if (task.result) return task.result
-  const src = findSource(task.sourceId)
-  const items = []
-  let tables = 0, rows = 0
-  if (src) {
-    task.tableIds.forEach((tid) => {
-      const t = sourceTable(src, tid)
-      if (!t) return
-      tables++; rows += t.rows
-      t.columns.forEach((col) => {
-        if (!col.sensitive) return
-        const r = state.discoveryRules.find((x) => x.type === col.sensitive)
-        const rName = r ? r.name : col.sensitive
-        if (r && task.ruleIds.indexOf(r.id) >= 0) {
-          items.push({ table: t.name, tableComment: t.comment, column: col.name, columnType: col.type, sensitiveType: col.sensitive, ruleName: rName })
-        }
-      })
-    })
-  }
-  task.result = { items, summary: { tables, rows, hits: items.length } }
   return task.result
 }
 
 export function getMaskSamples(task) {
   if (task.samples) return task.samples
-  const samples = []
-  task.fieldRules.forEach((fr) => {
-    const rule = maskRuleById(fr.ruleId)
-    const before = SAMPLE_VALUES[fr.sensitiveType] || '示例数据'
-    samples.push({ column: fr.column, before, after: rule ? maskValue(rule, before) : before, ruleName: rule ? rule.name : '—' })
-  })
+  // 真实样本由后端 MaskEngine 执行成功后写入 result.samples（字段级脱敏前后对比）
+  let result = task.result
+  if (typeof result === 'string') {
+    try { result = JSON.parse(result) } catch (e) { result = null }
+  }
+  const samples = (result && result.samples) || []
   task.samples = samples
   return samples
 }
@@ -172,6 +151,10 @@ export async function deleteDataSource(id) {
   state.dataSources = state.dataSources.filter((x) => x.id !== id)
 }
 
+export async function reloadDataSources() {
+  state.dataSources = await api.listDataSources()
+}
+
 // 发现规则
 export async function createRule(payload) {
   const saved = await api.createDiscoveryRule(payload)
@@ -219,26 +202,71 @@ export async function deleteMaskTask(id) {
   state.maskTasks = state.maskTasks.filter((x) => x.id !== id)
 }
 
-// 本地模拟动作（不持久化到后端）
-export function triggerDiscovery(id) {
-  const t = findDiscTask(id)
-  t.status = 'running'; t.progress = 0; t.createdAt = nowStr()
+// 脱敏规则（自定义规则 CRUD；内置规则不可编辑/删除，由后端校验兜底）
+export async function createMaskRule(payload) {
+  const saved = await api.createMaskRule(payload)
+  state.maskRules.push(saved)
+  return saved
 }
-export function retryDiscovery(id) {
+export async function updateMaskRule(rule) {
+  const saved = await api.updateMaskRule(rule.id, rule)
+  const i = state.maskRules.findIndex((x) => x.id === rule.id)
+  if (i >= 0) state.maskRules[i] = saved
+  return saved
+}
+export async function deleteMaskRule(id) {
+  await api.deleteMaskRule(id)
+  state.maskRules = state.maskRules.filter((x) => x.id !== id)
+}
+
+// 触发 / 重试发现任务：后端同步执行并返回最终状态，用返回值覆盖本地缓存
+export async function triggerDiscovery(id) {
+  const t = findDiscTask(id)
+  t.status = 'running'; t.progress = 0
+  try {
+    const saved = await api.triggerDiscoveryTask(id)
+    Object.assign(t, saved)
+    return saved
+  } catch (err) {
+    t.status = 'failed'
+    throw err
+  }
+}
+export async function retryDiscovery(id) {
   const t = findDiscTask(id)
   t.status = 'running'; t.progress = 0; t.result = null; t.finishedAt = null
+  try {
+    const saved = await api.triggerDiscoveryTask(id)
+    Object.assign(t, saved)
+    return saved
+  } catch (err) {
+    t.status = 'failed'
+    throw err
+  }
 }
-export function triggerMask(id) {
+// 触发脱敏任务：调用后端，提交线程池由 MaskEngine 执行；真实状态由 pollMaskTasks 轮询回填
+export async function triggerMask(id) {
+  const saved = await api.triggerMaskTask(id)
   const t = findMaskTask(id)
-  t.status = 'running'; t.progress = 0; t.createdAt = nowStr()
+  if (t) Object.assign(t, saved)
+  return saved
 }
-export function testConnection(id) {
-  const d = findSource(id)
-  return new Promise((resolve) => {
-    setTimeout(() => {
-      const ok = d.type !== 'Hive' && Math.random() > 0.2
-      d.status = ok ? 'connected' : 'error'
-      resolve(ok)
-    }, 700)
+
+// 轮询 running 的脱敏任务，用后端真实状态覆盖本地缓存（去重，避免并发重复请求）
+const maskPolling = new Set()
+export function pollMaskTasks() {
+  state.maskTasks.forEach((t) => {
+    if (t.status !== 'running' || maskPolling.has(t.id)) return
+    maskPolling.add(t.id)
+    api.getMaskTask(t.id)
+      .then((fresh) => Object.assign(t, fresh))
+      .catch(() => {})
+      .finally(() => maskPolling.delete(t.id))
   })
+}
+export async function testConnection(id) {
+  const d = findSource(id)
+  const res = await api.testDataSource(id)
+  d.status = res.success ? 'connected' : 'error'
+  return res
 }

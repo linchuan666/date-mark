@@ -1,8 +1,11 @@
 <script setup>
 import { computed, ref } from 'vue'
 import Icon from '../components/Icon.vue'
-import { state, typeName } from '../store'
-import { catMeta, revMeta, algoMeta } from '../utils'
+import MaskRuleForm from '../components/MaskRuleForm.vue'
+import { state, typeName, deleteMaskRule } from '../store'
+import { catMeta, revMeta, algoMeta, esc } from '../utils'
+import { toast } from '../toast'
+import { confirmDialog } from '../confirm'
 
 const filter = ref('all')
 const rules = computed(() => state.maskRules.filter((r) => filter.value === 'all' || r.category === filter.value))
@@ -11,6 +14,19 @@ const counts = computed(() => ({
   static: state.maskRules.filter((r) => r.category === 'static').length,
   dynamic: state.maskRules.filter((r) => r.category === 'dynamic').length
 }))
+
+const modal = ref(null)
+function openCreate() { modal.value = { rule: null } }
+function openEdit(id) { modal.value = { rule: state.maskRules.find((r) => r.id === id) } }
+function onSaved() { modal.value = null }
+
+function remove(id) {
+  const r = state.maskRules.find((x) => x.id === id)
+  confirmDialog('删除规则', '确认删除自定义规则 <b>' + esc(r.name) + '</b> 吗？', async () => {
+    try { await deleteMaskRule(id); toast('规则已删除', 'success') }
+    catch (err) { toast(err.message, 'error') }
+  }, true)
+}
 </script>
 
 <template>
@@ -20,7 +36,10 @@ const counts = computed(() => ({
         <h1 class="page-title">脱敏规则</h1>
         <p class="page-desc">内置静态 / 动态脱敏规则，覆盖字符与数值字段，支持可还原高级算法</p>
       </div>
-      <div class="page-actions"><span class="badge badge-builtin">内置规则 · {{ state.maskRules.length }} 条</span></div>
+      <div class="page-actions">
+        <span class="badge badge-builtin">内置规则 · {{ counts.all }} 条</span>
+        <button class="btn btn-primary" @click="openCreate"><Icon name="plus" :size="16" />新增自定义规则</button>
+      </div>
     </div>
 
     <div class="card card-pad" style="margin-bottom:16px">
@@ -48,7 +67,7 @@ const counts = computed(() => ({
       <div class="table-wrap">
         <table class="table">
           <thead>
-            <tr><th>规则名称 / 描述</th><th>分类</th><th>还原性</th><th>算法</th><th>字段类型</th><th>适用敏感类型</th><th>脱敏效果示例</th></tr>
+            <tr><th>规则名称 / 描述</th><th>分类</th><th>还原性</th><th>算法</th><th>字段类型</th><th>适用敏感类型</th><th>脱敏效果示例</th><th style="text-align:right">操作</th></tr>
           </thead>
           <tbody>
             <tr v-for="r in rules" :key="r.id">
@@ -58,11 +77,20 @@ const counts = computed(() => ({
               <td><span class="algo-tag" :class="algoMeta(r.algorithm)[0]">{{ algoMeta(r.algorithm)[1] }}</span></td>
               <td><span class="badge badge-tag">{{ r.targetType === 'number' ? '数值' : '字符' }}</span></td>
               <td><div style="display:flex;flex-wrap:wrap;gap:4px"><span v-for="t in r.applicableTypes" :key="t" class="match-chip">{{ typeName(t) }}</span></div></td>
-              <td><div class="sample-pair"><span class="sample-box">{{ r.sample.before }}</span><span class="sample-arrow"><Icon name="arrowRight" :size="14" /></span><span class="sample-box after">{{ r.sample.after }}</span></div></td>
+              <td><div class="sample-pair"><span class="sample-box">{{ r.sample ? r.sample.before : '—' }}</span><span class="sample-arrow"><Icon name="arrowRight" :size="14" /></span><span class="sample-box after">{{ r.sample ? r.sample.after : '—' }}</span></div></td>
+              <td style="text-align:right">
+                <span v-if="r.builtin" class="badge badge-tag" style="cursor:default">内置规则</span>
+                <div v-else class="actions">
+                  <button class="icon-btn" title="编辑" @click="openEdit(r.id)"><Icon name="edit" :size="16" /></button>
+                  <button class="icon-btn danger" title="删除" @click="remove(r.id)"><Icon name="trash" :size="16" /></button>
+                </div>
+              </td>
             </tr>
           </tbody>
         </table>
       </div>
     </div>
+
+    <MaskRuleForm v-if="modal" :rule="modal.rule" @close="modal = null" @saved="onSaved" />
   </div>
 </template>

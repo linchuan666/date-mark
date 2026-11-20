@@ -4,7 +4,7 @@ import LoginView from './views/LoginView.vue'
 import AppShell from './components/AppShell.vue'
 import ToastHost from './components/ToastHost.vue'
 import ConfirmDialog from './components/ConfirmDialog.vue'
-import { state, getDiscoveryResult, getMaskSamples, restoreSession } from './store'
+import { state, getDiscoveryResult, restoreSession, pollMaskTasks } from './store'
 import { nowStr } from './utils'
 
 let timer = null
@@ -12,22 +12,23 @@ onMounted(() => {
   // 启动恢复登录态（F5 刷新后自动续期，不跳登录页）
   restoreSession()
 
-  // 任务进度引擎：推进 running 任务到 success（本地模拟，未持久化）
+  // 任务进度引擎
   timer = setInterval(() => {
-    const all = state.discoveryTasks.concat(state.maskTasks)
-    all.forEach((t) => {
+    // 发现任务：本地模拟推进（保持原有行为）
+    state.discoveryTasks.forEach((t) => {
       if (t.status === 'running') {
         t.progress = Math.min(100, Math.round((t.progress || 0) + 3 + Math.random() * 12))
         if (t.progress >= 100) {
           t.progress = 100
           t.status = 'success'
           t.finishedAt = nowStr()
-          if (t.tableIds) getDiscoveryResult(t)
-          else getMaskSamples(t)
+          getDiscoveryResult(t)
         }
       }
     })
-  }, 600)
+    // 脱敏任务：轮询后端真实状态（后端 MaskEngine 在线程池异步执行）
+    pollMaskTasks()
+  }, 1000)
 })
 onUnmounted(() => clearInterval(timer))
 </script>

@@ -40,7 +40,10 @@ function refreshAccessToken() {
         const body = await res.json().catch(() => ({}))
         if (body.code === 0 && body.data && body.data.token) {
           setToken(body.data.token)
-          if (body.data.refreshToken) setRefreshToken(body.data.refreshToken)  // refresh token 轮换
+          if (body.data.refreshToken) {
+            setRefreshToken(body.data.refreshToken)                       // refresh token 轮换
+            localStorage.setItem('dm_refresh_token', body.data.refreshToken)  // 同步落盘，避免 F5 时拿到旧 token
+          }
           return true
         }
         return false
@@ -99,6 +102,18 @@ export const api = {
   createDataSource(body) { return request('/api/datasources', { method: 'POST', headers: jsonHeaders(), body: JSON.stringify(body) }) },
   updateDataSource(id, body) { return request('/api/datasources/' + id, { method: 'PUT', headers: jsonHeaders(), body: JSON.stringify(body) }) },
   deleteDataSource(id) { return request('/api/datasources/' + id, { method: 'DELETE' }) },
+  testDataSource(id) { return request('/api/datasources/' + id + '/test', { method: 'POST' }) },
+  testDataSourceConfig(body) { return request('/api/datasources/test', { method: 'POST', headers: jsonHeaders(), body: JSON.stringify(body) }) },
+  syncDataSourceMetadata(id) { return request('/api/datasources/' + id + '/sync', { method: 'POST' }) },
+  listDataSourceTables(id, { keyword, sortBy, sortOrder } = {}) {
+    const p = new URLSearchParams()
+    if (keyword) p.set('keyword', keyword)
+    if (sortBy) p.set('sortBy', sortBy)
+    if (sortOrder) p.set('sortOrder', sortOrder)
+    const qs = p.toString()
+    return request('/api/datasources/' + id + '/tables' + (qs ? '?' + qs : ''))
+  },
+  sampleDataSourceTable(id, table, limit) { return request('/api/datasources/' + id + '/tables/' + encodeURIComponent(table) + '/sample?limit=' + (limit || 20)) },
 
   // 发现规则
   createDiscoveryRule(body) { return request('/api/discovery-rules', { method: 'POST', headers: jsonHeaders(), body: JSON.stringify(body) }) },
@@ -108,10 +123,21 @@ export const api = {
   // 发现任务
   createDiscoveryTask(body) { return request('/api/discovery-tasks', { method: 'POST', headers: jsonHeaders(), body: JSON.stringify(body) }) },
   deleteDiscoveryTask(id) { return request('/api/discovery-tasks/' + id, { method: 'DELETE' }) },
+  triggerDiscoveryTask(id) { return request('/api/discovery-tasks/' + id + '/trigger', { method: 'POST' }) },
 
   // 脱敏任务
   createMaskTask(body) { return request('/api/mask-tasks', { method: 'POST', headers: jsonHeaders(), body: JSON.stringify(body) }) },
+  getMaskTask(id) { return request('/api/mask-tasks/' + id) },
+  triggerMaskTask(id) { return request('/api/mask-tasks/' + id + '/trigger', { method: 'POST' }) },
   deleteMaskTask(id) { return request('/api/mask-tasks/' + id, { method: 'DELETE' }) },
+  // 定时调度预留接口（供外部调度框架：拉取待调度 cron 任务 → 到期后执行一次）
+  listDueMaskTasks() { return request('/api/mask-tasks/due') },
+  runMaskTask(id) { return request('/api/mask-tasks/' + id + '/run', { method: 'POST' }) },
+
+  // 脱敏规则
+  createMaskRule(body) { return request('/api/mask-rules', { method: 'POST', headers: jsonHeaders(), body: JSON.stringify(body) }) },
+  updateMaskRule(id, body) { return request('/api/mask-rules/' + id, { method: 'PUT', headers: jsonHeaders(), body: JSON.stringify(body) }) },
+  deleteMaskRule(id) { return request('/api/mask-rules/' + id, { method: 'DELETE' }) },
 
   // 用户管理
   listUsers() { return request('/api/users') },
