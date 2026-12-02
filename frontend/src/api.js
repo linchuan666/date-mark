@@ -90,6 +90,14 @@ export const api = {
     })
   },
 
+  // 二次密码确认（高危操作前校验当前登录用户密码）
+  verifyPassword(password) {
+    return request('/api/auth/verify-password', {
+      method: 'POST', headers: jsonHeaders(),
+      body: JSON.stringify({ password })
+    })
+  },
+
   // 列表（不传 tenantId 即返回全部租户数据，前端按 currentTenantId 过滤）
   getTenants() { return request('/api/tenants') },
   listDataSources() { return request('/api/datasources') },
@@ -124,6 +132,7 @@ export const api = {
   createDiscoveryTask(body) { return request('/api/discovery-tasks', { method: 'POST', headers: jsonHeaders(), body: JSON.stringify(body) }) },
   deleteDiscoveryTask(id) { return request('/api/discovery-tasks/' + id, { method: 'DELETE' }) },
   triggerDiscoveryTask(id) { return request('/api/discovery-tasks/' + id + '/trigger', { method: 'POST' }) },
+  updateDiscoverySchedule(id, body) { return request('/api/discovery-tasks/' + id + '/schedule', { method: 'PUT', headers: jsonHeaders(), body: JSON.stringify(body) }) },
 
   // 脱敏任务
   createMaskTask(body) { return request('/api/mask-tasks', { method: 'POST', headers: jsonHeaders(), body: JSON.stringify(body) }) },
@@ -133,6 +142,7 @@ export const api = {
   // 定时调度预留接口（供外部调度框架：拉取待调度 cron 任务 → 到期后执行一次）
   listDueMaskTasks() { return request('/api/mask-tasks/due') },
   runMaskTask(id) { return request('/api/mask-tasks/' + id + '/run', { method: 'POST' }) },
+  updateMaskSchedule(id, body) { return request('/api/mask-tasks/' + id + '/schedule', { method: 'PUT', headers: jsonHeaders(), body: JSON.stringify(body) }) },
 
   // 脱敏规则
   createMaskRule(body) { return request('/api/mask-rules', { method: 'POST', headers: jsonHeaders(), body: JSON.stringify(body) }) },

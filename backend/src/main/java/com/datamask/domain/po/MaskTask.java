@@ -30,8 +30,20 @@ public class MaskTask extends BaseEntity {
     /** 目标库名 */
     private String targetDb;
 
-    /** 目标表名 */
+    /** 目标表名（maskMode=target 时有效） */
     private String targetTable;
+
+    /** 执行模式：target（复制到目标表）/ inplace（原地脱敏回写源表） */
+    private String maskMode;
+
+    /** 备份策略：full / light / none（空 = 使用全局配置） */
+    private String backupMode;
+
+    /** 每批行数（空 = 使用全局配置） */
+    private Integer batchSize;
+
+    /** 已处理行数（大表分批执行时实时更新） */
+    private Long processedRows;
 
     /** 字段脱敏规则列表（JSON 数组文本：[{column,columnType,sensitiveType,ruleId}]） */
     private String fieldRules;
@@ -57,6 +69,12 @@ public class MaskTask extends BaseEntity {
     /** 任务创建时间 */
     private String createdAt;
 
+    /** 本次开始执行时间 */
+    private String startedAt;
+
     /** 任务完成时间 */
     private String finishedAt;
+
+    /** 本次执行耗时（毫秒） */
+    private Long elapsedMs;
 }

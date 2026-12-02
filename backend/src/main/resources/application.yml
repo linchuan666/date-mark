@@ -1,0 +1,68 @@
+spring:
+  application:
+    name: datamask-backend
+  profiles:
+    active: dev            # 默认走开发环境
+  jackson:
+    date-format: yyyy-MM-dd HH:mm:ss
+    time-zone: GMT+8
+  # Quartz：使用 JDBC JobStore，JobDetail / Trigger 持久化到 MySQL 的 QRTZ_* 11 张标准表
+  quartz:
+    job-store-type: jdbc            # jdbc = JDBCJobStore（持久化），不再用内存 RAMJobStore
+    scheduler-name: DataMaskScheduler
+    auto-startup: false             # 由 QuartzTaskScheduler.bootstrap() 先清理中断任务再启动，避免 cron 抢跑
+    wait-for-jobs-to-complete-on-shutdown: true
+    overwrite-existing-jobs: true
+    jdbc:
+      # 表结构由 sql/init.sql 统一维护；官方脚本会先 DROP，用 always 会导致每次启动清空调度
+      initialize-schema: never
+    properties:
+      org.quartz.scheduler.instanceId: AUTO
+      org.quartz.jobStore.driverDelegateClass: org.quartz.impl.jdbcjobstore.StdJDBCDelegate
+      org.quartz.jobStore.tablePrefix: QRTZ_
+      org.quartz.jobStore.isClustered: false
+      org.quartz.jobStore.misfireThreshold: 60000
+      org.quartz.threadPool.threadCount: 10
+      org.quartz.threadPool.threadPriority: 5
+
+server:
+  port: 8081
+  servlet:
+    context-path: /api   # 所有接口统一加 /api 前缀，与前端 api.js 的相对路径一致
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true   # 数据库 user_name 自动映射 userName
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl  # 开发期打印 SQL
+  global-config:
+    db-config:
+      id-type: assign_uuid    # 主键默认用 UUID（和前端约定一致）
+
+# 加解密配置项用的jasypt
+jasypt:
+  encryptor:
+    password: com.junjie  # 密钥从环境变量获取
+    algorithm: PBEWithHMACSHA512ANDAES_256  # 推荐使用强加密算法
+    iv-generator-classname: org.jasypt.iv.RandomIvGenerator
+
+# JWT 配置
+jwt:
+  # 签名密钥：HS256 要求至少 32 字节，生产环境务必改成随机值并从环境变量注入
+  secret: datamask-jwt-secret-key-please-change-in-production-0123456789
+  # Access Token 有效期（毫秒），这里设 30 分钟
+  access-expiration: 1800000
+  # Refresh Token 有效期（毫秒），这里设 7 天
+  refresh-expiration: 604800000
+
+# 字段级加密（数据源密码等敏感字段；生产环境务必用环境变量覆盖该密钥）
+datamask:
+  crypto:
+    secret: datamask-field-encrypt-secret-please-change-0123456789
+  # 大表脱敏引擎参数（千万级表按批处理）
+  mask:
+    batch-size: 2000          # 每批读取/更新行数
+    backup-mode: light        # 原地脱敏默认备份：full（整行）/ light（主键+脱敏列）/ none
+    throttle-ms: 0            # 批间休眠，降低锁竞争/主从延迟
+    max-retries: 3            # 死锁/锁等待超时重试次数
+    retry-backoff-ms: 500     # 重试退避基数（毫秒）
+    timing-log: true          # 调试：打印方法/批次耗时日志（生产建议 false）

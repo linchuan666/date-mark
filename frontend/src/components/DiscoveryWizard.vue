@@ -9,7 +9,7 @@ import { toast } from '../toast'
 
 const emit = defineEmits(['close', 'saved'])
 
-const w = reactive({ step: 1, sourceId: null, tableIds: [], ruleIds: [], schedule: 'immediate', cron: '0 2 * * *' })
+const w = reactive({ step: 1, sourceId: null, tableIds: [], ruleIds: [], schedule: 'immediate', cron: '0 0 2 * * ?' })
 const saving = ref(false)
 const tables = ref([])
 const loadingTables = ref(false)
@@ -21,7 +21,7 @@ const src = computed(() => findSource(w.sourceId))
 const steps = [
   { n: 1, label: '选择数据源' }, { n: 2, label: '选择扫描表' }, { n: 3, label: '配置规则' }, { n: 4, label: '执行方式' }
 ]
-const CRON_PRESETS = [['每天 02:00', '0 2 * * *'], ['每小时', '0 * * * *'], ['每周一 03:00', '0 3 * * 1']]
+const CRON_PRESETS = [['每天 02:00', '0 0 2 * * ?'], ['每小时', '0 0 * * * ?'], ['每周一 03:00', '0 0 3 ? * MON']]
 
 function stepClass(n) { return n < w.step ? 'is-done' : n === w.step ? 'is-active' : '' }
 async function pickSource(id) {

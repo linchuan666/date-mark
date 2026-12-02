@@ -18,13 +18,19 @@ public class MaskTaskVO {
     private String sourceTable;
     private String targetDb;
     private String targetTable;
+    private String maskMode;
+    private String backupMode;
+    private Integer batchSize;
+    private Long processedRows;
     private List<MaskFieldRule> fieldRules;
     private String schedule;
     private String cron;
     private String status;
     private Integer progress;
     private String createdAt;
+    private String startedAt;
     private String finishedAt;
+    private Long elapsedMs;
     private String result;
     private String error;
 }

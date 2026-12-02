@@ -28,6 +28,18 @@ export function nowStr() {
 }
 
 // ---- 数据类型 / 状态映射 ----
+// 把毫秒数格式化成「xx ms / x.x s / x min y s」，用于展示任务耗时
+export function durationText(ms) {
+  if (ms == null || ms === '') return '—'
+  const n = Number(ms)
+  if (Number.isNaN(n) || n < 0) return '—'
+  if (n < 1000) return n + ' ms'
+  if (n < 60000) return (n / 1000).toFixed(1) + ' s'
+  const m = Math.floor(n / 60000)
+  const s = Math.round((n % 60000) / 1000)
+  return m + ' min ' + s + ' s'
+}
+
 export const DS_TYPES = {
   MySQL: 'badge-blue', Oracle: 'badge-red', StarRocks: 'badge-violet', Hive: 'badge-amber'
 }

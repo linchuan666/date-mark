@@ -2,45 +2,123 @@
 
 企业级数据脱敏控制台。前端 **Vue 3 + Vite**，后端 **Spring Boot 3 + MyBatis-Plus + MySQL 8**。
 
+> **当前版本**：`v2026.12.02`
+> **版本快照时间**：2026-12-02 12:11（Asia/Shanghai）
+> **验证状态**：后端 `mvn -DskipTests compile` ✅ · 前端 `npm run build` ✅
+
+---
+
+## 功能概览
+
+| 模块 | 能力 |
+|---|---|
+| 数据源管理 | MySQL / StarRocks / Oracle / Hive 连接配置；连接测试；密码 AES-GCM 加密存储 |
+| 元数据 | 读取并缓存库表 / 列 / 主键 / 注释 / 估算行数；支持搜索、排序、抽样预览 |
+| 敏感数据发现 | 内置 + 自定义正则规则；任务支持立即执行与 Quartz cron；命中结果落库 |
+| 数据脱敏 | 字段级规则映射；`target`（复制到目标表）/ `inplace`（原地回写）两种模式；分批执行、进度持久化、失败续跑、全量/轻量备份 |
+| 任务调度 | Quartz JDBC JobStore，11 张 `QRTZ_*` 表；启动时恢复调度、清理孤儿触发器 |
+| 认证鉴权 | JWT（access + refresh）；`@RequirePermission` 接口级 RBAC（用户 / 角色 / 菜单按钮） |
+| 多租户 | 数据带 `tenantId`，前端按当前租户过滤（后端数据级隔离仍待补齐，见已知问题） |
+
+## 技术栈
+
+- **前端**：Vue 3.5 `<script setup>`、vue-router 4（hash）、Vite 6、自研 `reactive` store（无 Pinia）
+- **后端**：Spring Boot 3.3.5、MyBatis-Plus 3.5.7、MySQL 8、Quartz、JJWT、Jasypt、springdoc-openapi
+- **运行时**：JDK 21 LTS、Maven 3.9+、Node.js ≥ 18
+
 ## 目录结构
 
 ```
 DateMark/
-├── frontend/          # Vue 3 + Vite 前端
-├── backend/           # Spring Boot 后端（含 sql/init.sql）
-└── CLAUDE.md          # 本仓库开发指引
+├── frontend/                    # Vue 3 + Vite 前端
+│   └── src/
+│       ├── views/               # 12 个路由页面
+│       ├── components/          # 布局、弹窗、Wizard、表单等
+│       ├── store.js             # 响应式全局状态
+│       ├── api.js               # fetch 封装 + token / 401 刷新
+│       └── directives/          # v-permission
+├── backend/                     # Spring Boot 后端
+│   ├── src/main/java/com/datamask/
+│   │   ├── controller/          # 10 个 REST Controller
+│   │   ├── service/ + impl/     # 业务服务
+│   │   ├── service/MaskEngine   # 分批脱敏引擎
+│   │   ├── security/            # JWT 拦截器 / LoginUser / @RequirePermission
+│   │   ├── config/              # 线程池、Quartz、初始化器、Web 配置
+│   │   ├── job/                 # Quartz Job 适配器
+│   │   ├── mapper/              # MyBatis-Plus Mapper
+│   │   ├── domain/po|vo/        # 实体与响应 VO
+│   │   └── dto/                 # 请求 DTO
+│   ├── src/main/resources/      # application*.yml
+│   └── sql/init.sql             # 建库建表 + 种子数据 + Quartz 表（幂等）
+├── docs/
+│   ├── 当前实现状态-2026-12-02.md   # 本次版本快照的详细状态与问题清单
+│   ├── 开发计划.md                  # M0–M9 路线图与进度
+│   └── wiki/                        # 早期代码 Wiki（部分已过时，见文首声明）
+├── CHANGELOG.md
+└── CLAUDE.md
 ```
 
 ## 快速开始
 
-### 1. 后端（JDK 22 + Maven + MySQL 8）
+### 1. 数据库
+
+MySQL 8，先执行幂等初始化脚本：
 
 ```bash
 cd backend
-mysql -uroot -p --default-character-set=utf8mb4 < sql/init.sql   # 建库 + 建表 + 种子数据（幂等）
-mvn spring-boot:run                                              # 默认端口 8081
+mysql -uroot -p --default-character-set=utf8mb4 < sql/init.sql
 ```
 
-数据库连接配置在 `backend/src/main/resources/application.yml`（`spring.datasource`）。种子登录账号 **`admin` / `admin123`**。
+脚本会创建 `datamask` 库、业务表、RBAC 种子数据与 Quartz 标准表。
+数据库连接见 `backend/src/main/resources/application-dev.yml`（`spring.datasource`）。
 
-### 2. 前端（Node.js）
+### 2. 后端（JDK 21 + Maven）
+
+```bash
+cd backend
+mvn spring-boot:run        # http://localhost:8081/api
+```
+
+- 默认 profile 为 `dev`；生产使用 `--spring.profiles.active=prod`，并设置 `DB_HOST / DB_PORT / DB_NAME / DB_USERNAME / DB_PASSWORD`。
+- 种子账号：`admin / admin123`（首次登录请及时修改）。
+- REST 统一响应：`{ "code": 0, "message": "ok", "data": ... }`；`code != 0` 表示业务失败。
+
+### 3. 前端（Node.js）
 
 ```bash
 cd frontend
 npm install
-npm run dev       # http://localhost:5173，/api 代理到 http://localhost:8081
+npm run dev        # http://localhost:5173，/api 由 Vite 代理到 8081
+npm run build      # 生产构建到 dist/
 ```
 
-浏览器打开 http://localhost:5173 登录即可。
+浏览器打开 http://localhost:5173 登录即可。生产部署时由 nginx 等反向代理 `/api` 到后端。
 
-## 架构概览
+## 架构要点
 
-- **前端**：Vue 3 `<script setup>` SFC + vue-router 4（hash 路由）+ 轻量 `reactive` store（`frontend/src/store.js`，未引入 Pinia）。开发期由 Vite 把 `/api` 代理到后端，前端无需硬编码后端地址、无跨域问题。
-- **后端**：统一响应结构 `{ code: 0, message: "ok", data: ... }`；主键由 MyBatis-Plus `IdType.ASSIGN_UUID` 生成。详见 [`backend/README.md`](backend/README.md)。
-- **多租户**：所有记录带 `tenantId`，前端访问器按当前租户过滤，顶栏可切换租户。
-- **两类任务**：发现任务（扫描数据源识别敏感列）与脱敏任务（源表 → 目标表的字段级规则映射），共享 `pending / running / success / failed` 状态模型与 `progress` 进度；进度推进与结果计算目前在前端本地模拟。
+- **认证**：`POST /api/auth/login` 返回 access token（30 分钟）与 refresh token（7 天）。前端 access token 仅存内存，refresh token 持久化到 `localStorage`；遇到 401 自动刷新并重放请求。
+- **鉴权**：`JwtInterceptor` 校验 `Authorization: Bearer`，并根据方法上的 `@RequirePermission` 与 JWT 中的权限集合做接口级校验；`admin` 角色绕过校验。白名单：`/auth/login`、`/auth/refresh`、`/tenants`。
+- **任务模型**：发现任务与脱敏任务共享 `pending / running / success / failed` 状态与 `progress`。脱敏任务在线程池中异步执行，前端每秒轮询运行中的任务；发现任务当前同步执行。
+- **脱敏引擎**：`MaskEngine` 支持按主键 keyset 分页、分批事务提交、断点续跑、死锁/锁等待重试、流式读取，以及 `full / light / none` 备份策略。
+- **调度**：Quartz JDBC JobStore 持久化 cron 任务；应用启动时 `QuartzTaskScheduler.bootstrap()` 清理中断任务并 reconcile 触发器。
 
-## 更多文档
+## 文档索引
 
-- 后端接口与实现细节：见 [`backend/README.md`](backend/README.md)。
-- 前端 / 全栈开发约定：见 [`CLAUDE.md`](CLAUDE.md)。
+| 文档 | 内容 |
+|---|---|
+| [CHANGELOG.md](CHANGELOG.md) | 版本与时间记录 |
+| [backend/README.md](backend/README.md) | 后端包结构、接口清单、鉴权、调度、脱敏引擎、配置说明 |
+| [docs/当前实现状态-2026-12-02.md](docs/当前实现状态-2026-12-02.md) | 本次快照的完整实现状态、验证结果与已知问题（含文件定位） |
+| [docs/开发计划.md](docs/开发计划.md) | M0–M9 里程碑与当前进度 |
+| [docs/wiki/](docs/wiki/README.md) | 早期代码 Wiki（部分内容已过时，以本文档与当前实现状态为准） |
+| [CLAUDE.md](CLAUDE.md) | 面向 Claude Code 的开发指引 |
+
+## 已知问题（摘要）
+
+完整清单见 [docs/当前实现状态-2026-12-02.md](docs/当前实现状态-2026-12-02.md)。
+
+- **安全**：`role_key='admin'` 可被有角色管理权限的用户利用提权；JWT / Jasypt / AES 密钥与数据库口令当前写在配置文件中；refresh token 未区分类型；登出无吊销；租户隔离仅前端过滤。
+- **功能**：自定义 `char` 规则会整串打码；FPE/OPE 为演示算术；目标表每次运行前被 DROP；备份表按源表命名可能冲突；发现任务进度为前端模拟；脱敏样本缓存在重跑后不失效。
+- **工程**：无自动化测试；大量后端文件此前未纳入版本库（本次快照已纳入）；Swagger 未加入鉴权白名单。
+
+> 生产使用前，请先将配置文件中的密钥与口令迁移到环境变量 / 配置中心，并补齐租户数据级隔离。

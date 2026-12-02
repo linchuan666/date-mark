@@ -4,6 +4,7 @@ import com.datamask.common.Result;
 import com.datamask.domain.vo.resp.LoginResponseVo;
 import com.datamask.dto.LoginDTO;
 import com.datamask.dto.RefreshDTO;
+import com.datamask.dto.VerifyPasswordDTO;
 import com.datamask.service.LoginService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -40,5 +41,12 @@ public class LoginController {
     public Result<Void> logout(){
         loginService.logout();
         return Result.success("登出成功");
+    }
+
+    //二次密码确认：高危操作（如不可还原脱敏）执行前校验当前登录用户密码
+    @Operation(summary = "二次密码确认", description = "校验当前登录用户密码，用于脱敏等高危操作前的二次确认")
+    @PostMapping("/verify-password")
+    public Result<Boolean> verifyPassword(@Valid @RequestBody VerifyPasswordDTO dto) {
+        return Result.success(loginService.verifyPassword(dto.getPassword()));
     }
 }

@@ -1,0 +1,39 @@
+package com.datamask.config;
+
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
+
+import java.util.concurrent.ThreadPoolExecutor;
+
+/**
+ * 线程池配置。
+ *
+ * <p>供脱敏/发现等异步任务使用。注意：不要用 {@code Executors.newFixedThreadPool} 之类工厂方法，
+ * 它们内部使用无界队列，任务堆积会导致 OOM；这里显式指定有界队列 + 拒绝策略。</p>
+ */
+@Configuration
+public class TaskThreadPoolConfig {
+
+    /**
+     * 脱敏任务专用线程池。
+     * <ul>
+     *   <li>核心线程 5，最大 10；</li>
+     *   <li>有界队列 200，防止任务无限堆积；</li>
+     *   <li>队列满时由提交线程自己执行（CallerRunsPolicy），不丢任务、不抛异常；</li>
+     *   <li>线程统一命名 mask- 前缀，便于日志排查。</li>
+     * </ul>
+     */
+    @Bean("maskExecutor")
+    public ThreadPoolTaskExecutor maskExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(5);
+        executor.setMaxPoolSize(10);
+        executor.setQueueCapacity(200);
+        executor.setKeepAliveSeconds(60);
+        executor.setThreadNamePrefix("mask-");
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
+        executor.initialize();
+        return executor;
+    }
+}

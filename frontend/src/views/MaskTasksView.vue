@@ -3,13 +3,15 @@ import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import Icon from '../components/Icon.vue'
 import MaskWizard from '../components/MaskWizard.vue'
+import ScheduleEditModal from '../components/ScheduleEditModal.vue'
 import { maskTasks, findSource, findMaskTask, deleteMaskTask, triggerMask } from '../store'
-import { statusMeta, esc } from '../utils'
+import { statusMeta, esc, durationText } from '../utils'
 import { toast } from '../toast'
 import { confirmDialog } from '../confirm'
 
 const router = useRouter()
 const wizardOpen = ref(false)
+const editTask = ref(null)
 
 async function trigger(id) {
   const t = findMaskTask(id)
@@ -31,7 +33,7 @@ function remove(id) {
     <div class="page-head">
       <div>
         <h1 class="page-title">脱敏任务</h1>
-        <p class="page-desc">从源表脱敏生成到目标表，支持按敏感类型自动推荐脱敏规则</p>
+        <p class="page-desc">支持复制到目标表或原地脱敏回写源表，按敏感类型自动推荐脱敏规则</p>
       </div>
       <div class="page-actions">
         <button class="btn btn-primary" @click="wizardOpen = true"><Icon name="plus" :size="16" />新建脱敏任务</button>
@@ -47,7 +49,10 @@ function remove(id) {
           <tbody>
             <tr v-for="t in maskTasks()" :key="t.id">
               <td><div class="cell-main">{{ t.name }}</div><div class="cell-sub">{{ findSource(t.sourceId)?.name || '数据源已删除' }}</div></td>
-              <td class="mono">{{ t.sourceTable }} → {{ t.targetTable }}</td>
+              <td class="mono">
+                <template v-if="t.maskMode === 'inplace'">{{ t.sourceTable }} <span class="badge badge-tag">原地</span></template>
+                <template v-else>{{ t.sourceTable }} → {{ t.targetTable }}</template>
+              </td>
               <td class="num">{{ t.fieldRules.length }} 字段</td>
               <td>
                 <template v-if="t.schedule === 'cron'"><span class="mono" style="color:var(--primary)">{{ t.cron }}</span> <span class="badge badge-tag">定时</span></template>
@@ -60,11 +65,12 @@ function remove(id) {
                   <span class="progress-pct">{{ t.progress }}%</span>
                 </div>
               </td>
-              <td class="num" style="color:var(--text-3)">{{ t.createdAt }}</td>
+              <td class="num" style="color:var(--text-3)">{{ t.createdAt }}<div v-if="t.elapsedMs != null" class="cell-sub">耗时 {{ durationText(t.elapsedMs) }}</div></td>
               <td>
                 <div class="actions">
                   <button v-if="t.status === 'pending'" class="icon-btn" title="立即触发" @click="trigger(t.id)"><Icon name="play" :size="16" /></button>
                   <button class="icon-btn" title="查看详情" @click="router.push('/mask-task/' + t.id)"><Icon name="eye" :size="16" /></button>
+                  <button v-if="t.schedule === 'cron'" class="icon-btn" title="重新设定定时计划" @click="editTask = t"><Icon name="edit" :size="16" /></button>
                   <button class="icon-btn danger" title="删除" @click="remove(t.id)"><Icon name="trash" :size="16" /></button>
                 </div>
               </td>
@@ -78,5 +84,6 @@ function remove(id) {
     </div>
 
     <MaskWizard v-if="wizardOpen" @close="wizardOpen = false" @saved="wizardOpen = false" />
+    <ScheduleEditModal v-if="editTask" :task="editTask" kind="mask" @close="editTask = null" @saved="editTask = null" />
   </div>
 </template>

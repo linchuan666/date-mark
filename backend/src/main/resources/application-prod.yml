@@ -1,0 +1,6 @@
+spring:
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: "jdbc:mysql://${DB_HOST}:${DB_PORT:3306}/${DB_NAME:datamask}?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&rewriteBatchedStatements=true"
+    username: ${DB_USERNAME}    # 生产环境不写默认值 → 不设环境变量就直接启动失败，防止误用
+    password: ${DB_PASSWORD}

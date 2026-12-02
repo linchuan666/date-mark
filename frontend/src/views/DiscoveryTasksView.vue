@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import Icon from '../components/Icon.vue'
 import DiscoveryWizard from '../components/DiscoveryWizard.vue'
+import ScheduleEditModal from '../components/ScheduleEditModal.vue'
 import { discTasks, findSource, findDiscTask, deleteDiscoveryTask, triggerDiscovery } from '../store'
 import { statusMeta, esc } from '../utils'
 import { toast } from '../toast'
@@ -10,6 +11,7 @@ import { confirmDialog } from '../confirm'
 
 const router = useRouter()
 const wizardOpen = ref(false)
+const editTask = ref(null)
 
 async function trigger(id) {
   const t = findDiscTask(id)
@@ -66,7 +68,9 @@ function remove(id) {
               <td>
                 <div class="actions">
                   <button v-if="t.status === 'pending'" class="icon-btn" title="立即触发" @click="trigger(t.id)"><Icon name="play" :size="16" /></button>
+                  <button v-if="t.status === 'success' || t.status === 'failed'" class="icon-btn" title="重新扫描" @click="trigger(t.id)"><Icon name="refresh" :size="16" /></button>
                   <button class="icon-btn" title="查看详情" @click="router.push('/discovery-task/' + t.id)"><Icon name="eye" :size="16" /></button>
+                  <button v-if="t.schedule === 'cron'" class="icon-btn" title="重新设定定时计划" @click="editTask = t"><Icon name="edit" :size="16" /></button>
                   <button class="icon-btn danger" title="删除" @click="remove(t.id)"><Icon name="trash" :size="16" /></button>
                 </div>
               </td>
@@ -80,5 +84,6 @@ function remove(id) {
     </div>
 
     <DiscoveryWizard v-if="wizardOpen" @close="wizardOpen = false" @saved="wizardOpen = false" />
+    <ScheduleEditModal v-if="editTask" :task="editTask" kind="discovery" @close="editTask = null" @saved="editTask = null" />
   </div>
 </template>

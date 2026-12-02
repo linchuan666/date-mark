@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Icon from '../components/Icon.vue'
 import { findMaskTask, findSource, maskRuleById, typeName, getMaskSamples, triggerMask } from '../store'
-import { statusMeta, algoMeta, revMeta } from '../utils'
+import { statusMeta, algoMeta, revMeta, durationText } from '../utils'
 import { toast } from '../toast'
 
 const route = useRoute()
@@ -12,6 +12,10 @@ const router = useRouter()
 const t = computed(() => findMaskTask(route.params.id))
 const src = computed(() => (t.value ? findSource(t.value.sourceId) : null))
 const samples = computed(() => (t.value && t.value.status === 'success' ? getMaskSamples(t.value) : []))
+const resultInfo = computed(() => {
+  if (!t.value || !t.value.result) return null
+  try { return typeof t.value.result === 'string' ? JSON.parse(t.value.result) : t.value.result } catch (e) { return null }
+})
 
 function ruleOf(fr) { return maskRuleById(fr.ruleId) }
 async function trigger() {
@@ -40,10 +44,15 @@ async function trigger() {
     <div class="card card-pad" style="margin-bottom:16px">
       <div class="kv-grid">
         <div class="kv-item"><div class="kv-k">数据源</div><div class="kv-v">{{ src ? src.name + '（' + src.type + '）' : '已删除' }}</div></div>
-        <div class="kv-item"><div class="kv-k">表映射</div><div class="kv-v">{{ t.sourceTable }} → {{ t.targetTable }}</div></div>
-        <div class="kv-item"><div class="kv-k">目标库</div><div class="kv-v">{{ t.targetDb }}</div></div>
+        <div class="kv-item"><div class="kv-k">执行模式</div><div class="kv-v">{{ t.maskMode === 'inplace' ? '原地脱敏（回写源表）' : '复制到目标表' }}</div></div>
+        <div class="kv-item"><div class="kv-k">表映射</div><div class="kv-v">{{ t.maskMode === 'inplace' ? t.sourceTable + '（原地替换）' : t.sourceTable + ' → ' + t.targetTable }}</div></div>
+        <div class="kv-item"><div class="kv-k">目标库</div><div class="kv-v">{{ t.maskMode === 'inplace' ? '—（原地）' : (t.targetDb || '源库') }}</div></div>
+        <div v-if="t.maskMode === 'inplace'" class="kv-item"><div class="kv-k">备份表</div><div class="kv-v mono">{{ resultInfo && resultInfo.backup ? resultInfo.backup : ('__mask_bak_' + t.sourceTable) }}</div></div>
         <div class="kv-item"><div class="kv-k">脱敏字段</div><div class="kv-v">{{ t.fieldRules.length }} 个</div></div>
         <div class="kv-item"><div class="kv-k">执行方式</div><div class="kv-v">{{ t.schedule === 'cron' ? '定时 · ' + t.cron : '立即执行' }}</div></div>
+        <div class="kv-item"><div class="kv-k">开始时间</div><div class="kv-v">{{ t.startedAt || '—' }}</div></div>
+        <div class="kv-item"><div class="kv-k">完成时间</div><div class="kv-v">{{ t.finishedAt || '—' }}</div></div>
+        <div class="kv-item"><div class="kv-k">耗时</div><div class="kv-v">{{ durationText(t.elapsedMs) }}</div></div>
         <div class="kv-item">
           <div class="kv-k">当前进度</div>
           <div class="kv-v">
@@ -65,7 +74,7 @@ async function trigger() {
             <tr v-for="fr in t.fieldRules" :key="fr.column">
               <td class="mono">{{ fr.column }}</td>
               <td class="mono" style="color:var(--text-3)">{{ fr.columnType }}</td>
-              <td><span class="match-chip">{{ typeName(fr.sensitiveType) }}</span></td>
+              <td><span class="match-chip">{{ fr.sensitiveType ? typeName(fr.sensitiveType) : '未识别敏感' }}</span></td>
               <td>
                 <template v-if="ruleOf(fr)"><span class="algo-tag" :class="algoMeta(ruleOf(fr).algorithm)[0]">{{ algoMeta(ruleOf(fr).algorithm)[1] }}</span> <b style="margin-left:4px">{{ ruleOf(fr).name }}</b></template>
                 <template v-else>—</template>
@@ -78,7 +87,7 @@ async function trigger() {
     </div>
 
     <div v-if="t.status === 'success'" class="card" style="margin-top:16px">
-      <div class="card-head"><div><div class="card-title">脱敏结果示例（{{ t.sourceTable }} → {{ t.targetTable }}）</div><div class="card-sub">字段脱敏前后对比</div></div></div>
+      <div class="card-head"><div><div class="card-title">脱敏结果示例（{{ t.maskMode === 'inplace' ? t.sourceTable + ' 原地脱敏' : t.sourceTable + ' → ' + t.targetTable }}）</div><div class="card-sub">字段脱敏前后对比</div></div></div>
       <div class="table-wrap">
         <table class="table">
           <thead><tr><th>字段</th><th>脱敏规则</th><th>脱敏前</th><th>脱敏后</th></tr></thead>

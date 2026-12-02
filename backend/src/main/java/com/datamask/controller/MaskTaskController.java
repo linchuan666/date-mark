@@ -3,6 +3,7 @@ package com.datamask.controller;
 import com.datamask.common.Result;
 import com.datamask.domain.vo.resp.MaskTaskVO;
 import com.datamask.dto.MaskTaskDTO;
+import com.datamask.dto.ScheduleUpdateDTO;
 import com.datamask.security.RequirePermission;
 import com.datamask.service.MaskTaskService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -13,6 +14,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -78,5 +80,12 @@ public class MaskTaskController {
     @PostMapping("/{id}/run")
     public Result<MaskTaskVO> run(@PathVariable String id) {
         return Result.success("已执行", maskTaskService.run(id));
+    }
+
+    @RequirePermission("mask:task:add")
+    @Operation(summary = "重新设定执行计划（编辑定时任务）")
+    @PutMapping("/{id}/schedule")
+    public Result<MaskTaskVO> updateSchedule(@PathVariable String id, @RequestBody ScheduleUpdateDTO dto) {
+        return Result.success("已更新执行计划", maskTaskService.updateSchedule(id, dto));
     }
 }

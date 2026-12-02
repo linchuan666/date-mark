@@ -2,6 +2,7 @@ package com.datamask.service;
 
 import com.datamask.domain.vo.resp.MaskTaskVO;
 import com.datamask.dto.MaskTaskDTO;
+import com.datamask.dto.ScheduleUpdateDTO;
 
 import java.util.List;
 
@@ -31,4 +32,7 @@ public interface MaskTaskService {
     MaskTaskVO run(String id);
 
     void delete(String id);
+
+    /** 重新设定执行计划（编辑定时任务）：注销旧调度并按新计划重排/执行 */
+    MaskTaskVO updateSchedule(String id, ScheduleUpdateDTO dto);
 }

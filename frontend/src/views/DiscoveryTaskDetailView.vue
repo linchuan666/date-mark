@@ -42,6 +42,7 @@ async function retry() {
       <div class="page-actions">
         <button class="btn btn-secondary" @click="router.push('/discovery-tasks')"><Icon name="arrowRight" :size="16" />返回</button>
         <button v-if="t.status === 'pending'" class="btn btn-primary" @click="trigger"><Icon name="play" :size="16" />立即触发</button>
+        <button v-if="t.status === 'success'" class="btn btn-primary" @click="trigger"><Icon name="refresh" :size="16" />重新扫描</button>
         <button v-if="t.status === 'failed'" class="btn btn-primary" @click="retry"><Icon name="refresh" :size="16" />重试</button>
       </div>
     </div>

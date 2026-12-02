@@ -14,4 +14,7 @@ public interface LoginService {
 
     //登出
     void logout();
+
+    //校验当前登录用户密码（二次密码确认用）
+    boolean verifyPassword(String rawPassword);
 }

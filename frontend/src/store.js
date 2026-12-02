@@ -190,6 +190,12 @@ export async function deleteDiscoveryTask(id) {
   await api.deleteDiscoveryTask(id)
   state.discoveryTasks = state.discoveryTasks.filter((x) => x.id !== id)
 }
+export async function updateDiscoverySchedule(id, payload) {
+  const saved = await api.updateDiscoverySchedule(id, payload)
+  const i = state.discoveryTasks.findIndex((x) => x.id === id)
+  if (i >= 0) state.discoveryTasks[i] = saved
+  return saved
+}
 
 // 脱敏任务
 export async function createMaskTask(payload) {
@@ -200,6 +206,12 @@ export async function createMaskTask(payload) {
 export async function deleteMaskTask(id) {
   await api.deleteMaskTask(id)
   state.maskTasks = state.maskTasks.filter((x) => x.id !== id)
+}
+export async function updateMaskSchedule(id, payload) {
+  const saved = await api.updateMaskSchedule(id, payload)
+  const i = state.maskTasks.findIndex((x) => x.id === id)
+  if (i >= 0) state.maskTasks[i] = saved
+  return saved
 }
 
 // 脱敏规则（自定义规则 CRUD；内置规则不可编辑/删除，由后端校验兜底）

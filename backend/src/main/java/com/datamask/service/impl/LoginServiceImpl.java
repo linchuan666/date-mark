@@ -2,6 +2,7 @@ package com.datamask.service.impl;
 
 import com.datamask.common.ResultCode;
 import com.datamask.common.util.JwtUtil;
+import com.datamask.common.util.SecurityUtil;
 import com.datamask.domain.po.SysUser;
 import com.datamask.domain.vo.resp.LoginResponseVo;
 import com.datamask.domain.vo.resp.MenuVO;
@@ -73,6 +74,19 @@ public class LoginServiceImpl implements LoginService {
     @Override
     public void logout() {
         // JWT 无状态：前端删除本地 token 即可；如需踢人下线，后续加 Redis 黑名单
+    }
+
+    @Override
+    public boolean verifyPassword(String rawPassword) {
+        String userId = SecurityUtil.getUserId();
+        if (userId == null) {
+            throw new BusinessException(ResultCode.UNAUTHORIZED, "未登录");
+        }
+        SysUser user = sysUserMapper.selectById(userId);
+        if (user == null) {
+            throw new BusinessException(ResultCode.ERROR, "用户不存在");
+        }
+        return passwordEncoder.matches(rawPassword, user.getPassword());
     }
 
     /** 登录和刷新共用的组装逻辑：查角色/权限/菜单，签发 access + refresh 两个 token */
