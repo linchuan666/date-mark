@@ -4,7 +4,7 @@
 
 ---
 
-## v2026.12.02 — 2026-12-02 12:11（Asia/Shanghai）
+## v2026.12.02 — 2026-12-02 12:16（Asia/Shanghai）
 
 **类型**：阶段性版本快照（自研后端能力整理）
 **验证**：后端 `mvn -DskipTests compile` ✅ · 前端 `npm run build` ✅（962 ms）

@@ -3,7 +3,7 @@
 企业级数据脱敏控制台。前端 **Vue 3 + Vite**，后端 **Spring Boot 3 + MyBatis-Plus + MySQL 8**。
 
 > **当前版本**：`v2026.12.02`
-> **版本快照时间**：2026-12-02 12:11（Asia/Shanghai）
+> **版本快照时间**：2026-12-02 12:16（Asia/Shanghai）
 > **验证状态**：后端 `mvn -DskipTests compile` ✅ · 前端 `npm run build` ✅
 
 ---

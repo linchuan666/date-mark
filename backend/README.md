@@ -1,7 +1,7 @@
 # DataMask 后端说明
 
 > Spring Boot 3.3.5 · Java 21 · MyBatis-Plus 3.5.7 · MySQL 8 · Quartz JDBC JobStore
-> 版本快照：`v2026.12.02`（2026-12-02 12:11，Asia/Shanghai）
+> 版本快照：`v2026.12.02`（2026-12-02 12:16，Asia/Shanghai）
 
 后端默认端口 **8081**，统一 context path **`/api`**。所有接口返回统一结构：
 
