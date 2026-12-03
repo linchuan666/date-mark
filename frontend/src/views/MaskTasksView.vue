@@ -64,6 +64,7 @@ function remove(id) {
                   <div class="progress-track"><div class="progress-fill" :class="{ 'is-done': t.status === 'success' }" :style="{ width: t.progress + '%' }"></div></div>
                   <span class="progress-pct">{{ t.progress }}%</span>
                 </div>
+                <div v-if="t.processedRows != null" class="cell-sub">{{ Number(t.processedRows).toLocaleString() }} 行</div>
               </td>
               <td class="num" style="color:var(--text-3)">{{ t.createdAt }}<div v-if="t.elapsedMs != null" class="cell-sub">耗时 {{ durationText(t.elapsedMs) }}</div></td>
               <td>

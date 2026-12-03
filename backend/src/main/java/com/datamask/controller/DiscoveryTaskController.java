@@ -2,6 +2,7 @@ package com.datamask.controller;
 
 import com.datamask.common.Result;
 import com.datamask.domain.vo.resp.DiscoveryTaskVO;
+import com.datamask.domain.vo.resp.ExactCountResultVO;
 import com.datamask.dto.DiscoveryTaskDTO;
 import com.datamask.dto.ScheduleUpdateDTO;
 import com.datamask.security.RequirePermission;
@@ -66,5 +67,19 @@ public class DiscoveryTaskController {
     @PutMapping("/{id}/schedule")
     public Result<DiscoveryTaskVO> updateSchedule(@PathVariable String id, @RequestBody ScheduleUpdateDTO dto) {
         return Result.success("已更新执行计划", discoveryTaskService.updateSchedule(id, dto));
+    }
+
+    @RequirePermission("discovery:task:list")
+    @Operation(summary = "启动异步精确行数统计（每表最多 3 秒，超时回退估算）")
+    @PostMapping("/{id}/exact-count")
+    public Result<ExactCountResultVO> startExactCount(@PathVariable String id) {
+        return Result.success(discoveryTaskService.startExactCount(id));
+    }
+
+    @RequirePermission("discovery:task:list")
+    @Operation(summary = "查询精确行数统计状态")
+    @GetMapping("/{id}/exact-count")
+    public Result<ExactCountResultVO> getExactCount(@PathVariable String id) {
+        return Result.success(discoveryTaskService.getExactCount(id));
     }
 }

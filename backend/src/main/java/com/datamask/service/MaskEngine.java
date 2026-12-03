@@ -37,6 +37,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * 脱敏执行引擎（千万级表按批处理）。
@@ -87,6 +97,8 @@ public class MaskEngine {
     private AesEncryptor aesEncryptor;
     @Resource
     private MaskEngineProperties props;
+    @Resource(name = "maskParallelSemaphore")
+    private Semaphore parallelSemaphore;
 
     /** 执行脱敏任务（由线程池调用）。 */
     public void execute(String taskId) {
@@ -103,8 +115,10 @@ public class MaskEngine {
         String mode = normalizeMode(task.getMaskMode());
         int batchSize = resolveBatchSize(task);
         String backupMode = resolveBackupMode(task);
+        int configuredParallelism = MODE_TARGET.equals(mode) ? resolveParallelism() : 1;
         long startedAt = System.currentTimeMillis();
-        log.info("脱敏任务 [{}] 开始执行：模式={}，批大小={}，备份策略={}", taskId, mode, batchSize, backupMode);
+        log.info("脱敏任务 [{}] 开始执行：模式={}，批大小={}，备份策略={}，并发={}",
+                taskId, mode, batchSize, backupMode, configuredParallelism);
 
         try {
             List<MaskFieldRule> fieldRules = parseFieldRules(task.getFieldRules());
@@ -123,6 +137,8 @@ public class MaskEngine {
             Map<String, Object> result = new LinkedHashMap<>();
             List<Map<String, Object>> samples;
             long processed;
+            int parallelism = 1;
+            int partitions = 1;
 
             if (MODE_INPLACE.equals(mode)) {
                 InplaceOutcome out = runInplace(task, ds, plainPwd, rules, ruleMap, batchSize, backupMode);
@@ -138,6 +154,8 @@ public class MaskEngine {
                 processed = out.processedRows;
                 samples = out.samples;
                 result.put("target", out.target);
+                parallelism = out.parallelism;
+                partitions = out.partitions;
             }
 
             long elapsed = System.currentTimeMillis() - startedAt;
@@ -146,6 +164,9 @@ public class MaskEngine {
             result.put("maskedColumns", rules.size());
             result.put("batchSize", batchSize);
             result.put("backupMode", BACKUP_NONE.equals(backupMode) ? null : backupMode);
+            result.put("parallelism", parallelism);
+            result.put("partitions", partitions);
+            result.put("rowsPerSec", elapsed > 0 ? Math.round(processed * 1000.0 / elapsed) : 0);
             result.put("elapsedMs", elapsed);
             result.put("samples", samples);
 
@@ -479,9 +500,20 @@ public class MaskEngine {
     // 复制式脱敏：流式读取 + 批量写入目标表
     // =====================================================================
 
+    /** target 模式入口：并发 > 1 时走分区并行，否则保持原单线程逻辑。 */
     private TargetOutcome runTarget(MaskTask task, DsDatasource ds, String plainPwd,
                                     List<MaskFieldRule> rules, Map<String, MaskRule> ruleMap,
                                     int batchSize) throws SQLException {
+        int parallelism = resolveParallelism();
+        if (parallelism > 1) {
+            return runTargetParallel(task, ds, plainPwd, rules, ruleMap, batchSize, parallelism);
+        }
+        return runTargetDirect(task, ds, plainPwd, rules, ruleMap, batchSize);
+    }
+
+    private TargetOutcome runTargetDirect(MaskTask task, DsDatasource ds, String plainPwd,
+                                          List<MaskFieldRule> rules, Map<String, MaskRule> ruleMap,
+                                          int batchSize) throws SQLException {
         String taskId = task.getId();
         String sourceTable = quote(task.getSourceTable());
         String targetTable = fullTableName(task.getTargetDb(), task.getTargetTable());
@@ -600,6 +632,14 @@ public class MaskEngine {
                         log.info("[计时汇总] target task={} 批次={} 行={} 插入={}ms 提交={}ms 合计={}ms",
                                 taskId, batchNo, processed, totalInsertMs, totalCommitMs, totalBatchMs);
                     }
+                    long elapsedMs = System.currentTimeMillis() - methodStart;
+                    long readMaskMs = Math.max(0L, totalBatchMs - totalInsertMs - totalCommitMs);
+                    long rowsPerSec = elapsedMs > 0 ? Math.round(processed * 1000.0 / elapsedMs) : 0;
+                    log.info("[METRICS] type=target_summary task={} mode=target parallelism=1 partitions=1 "
+                                    + "batch_size={} rows={} elapsed_ms={} rows_per_sec={} "
+                                    + "read_mask_ms={} insert_ms={} commit_ms={} batches={}",
+                            taskId, batchSize, processed, elapsedMs, rowsPerSec,
+                            readMaskMs, totalInsertMs, totalCommitMs, batchNo);
                 }
             } catch (SQLException e) {
                 rollbackQuietly(writeConn);
@@ -616,6 +656,391 @@ public class MaskEngine {
         out.samples = samples;
         out.target = targetTable;
         return out;
+    }
+
+    // =====================================================================
+    // target 并行脱敏：按单列整型主键分区，每 worker 独立连接 + keyset 分页
+    // =====================================================================
+
+    /** 读取配置并封顶；不依赖本机 CPU 核数，避免本机 16 核而数据库只有 2 核时开太多。 */
+    private int resolveParallelism() {
+        int configured = props.getTargetParallelism();
+        int max = Math.max(1, props.getTargetParallelismMax());
+        return Math.max(1, Math.min(configured, max));
+    }
+
+    private TargetOutcome runTargetParallel(MaskTask task, DsDatasource ds, String plainPwd,
+                                            List<MaskFieldRule> rules, Map<String, MaskRule> ruleMap,
+                                            int batchSize, int parallelism) throws SQLException {
+        String taskId = task.getId();
+        String sourceTable = quote(task.getSourceTable());
+        String targetTable = fullTableName(task.getTargetDb(), task.getTargetTable());
+        long methodStart = System.currentTimeMillis();
+
+        List<Map<String, Object>> samples;
+        long estimate;
+        String pkCol;
+        long min;
+        long max;
+        int partitions;
+        long[] bounds;
+        Map<String, MaskRule> colRule = toColRule(rules, ruleMap);
+
+        try (Connection setup = connectionFactory.connect(ds, plainPwd)) {
+            // 只有单列整型主键才能安全地按范围切分；其余情况回退单线程。
+            List<String> pkCols = primaryKeyColumns(setup, task.getSourceTable());
+            if (pkCols.size() != 1) {
+                log.info("脱敏任务 [{}] 主键不是单列，回退单线程 target 模式", taskId);
+                return runTargetDirect(task, ds, plainPwd, rules, ruleMap, batchSize);
+            }
+            int[] pkTypes = pkColumnTypes(setup, task.getSourceTable(), pkCols);
+            if (pkTypes.length != 1 || !isIntegralType(pkTypes[0])) {
+                log.info("脱敏任务 [{}] 主键不是整型，回退单线程 target 模式", taskId);
+                return runTargetDirect(task, ds, plainPwd, rules, ruleMap, batchSize);
+            }
+            pkCol = pkCols.get(0);
+            long[] mm = minMax(setup, sourceTable, pkCol);
+            if (mm == null || mm[1] <= mm[0]) {
+                log.info("脱敏任务 [{}] 主键范围为空或单值，回退单线程 target 模式", taskId);
+                return runTargetDirect(task, ds, plainPwd, rules, ruleMap, batchSize);
+            }
+            min = mm[0];
+            max = mm[1];
+            long span;
+            try {
+                span = Math.subtractExact(max, min);
+            } catch (ArithmeticException e) {
+                log.info("脱敏任务 [{}] 主键范围过大，回退单线程 target 模式", taskId);
+                return runTargetDirect(task, ds, plainPwd, rules, ruleMap, batchSize);
+            }
+            partitions = (int) Math.max(1, Math.min(parallelism, span));
+            if (partitions < 2) {
+                return runTargetDirect(task, ds, plainPwd, rules, ruleMap, batchSize);
+            }
+
+            guardTargetNotSource(setup, task);
+            estimate = estimateRows(setup, task.getSourceTable());
+            ensureTargetDatabase(setup, task.getTargetDb());
+            ensureTargetTable(setup, targetTable, sourceTable);
+            updateTaskProgress(taskId, 0L, estimate, 0);
+            samples = collectSamples(setup, sourceTable, rules, ruleMap);
+
+            bounds = new long[partitions - 1];
+            long step = span / partitions;
+            for (int i = 1; i < partitions; i++) {
+                bounds[i - 1] = min + step * i;
+            }
+        }
+
+        timingStart(taskId, "runTargetParallel");
+        String shortId = taskId.length() > 8 ? taskId.substring(0, 8) : taskId;
+        AtomicLong processed = new AtomicLong(0L);
+        AtomicLong aggReadMs = new AtomicLong(0L);
+        AtomicLong aggMaskMs = new AtomicLong(0L);
+        AtomicLong aggInsertMs = new AtomicLong(0L);
+        AtomicLong aggCommitMs = new AtomicLong(0L);
+        AtomicInteger aggBatches = new AtomicInteger(0);
+        AtomicReference<Throwable> error = new AtomicReference<>();
+        AtomicBoolean stop = new AtomicBoolean(false);
+        AtomicBoolean done = new AtomicBoolean(false);
+
+        Thread reporter = new Thread(() -> {
+            while (!done.get()) {
+                try {
+                    Thread.sleep(1000);
+                } catch (InterruptedException e) {
+                    return;
+                }
+                updateTaskProgress(taskId, processed.get(), estimate,
+                        percent(processed.get(), estimate));
+            }
+        }, "mask-progress-" + shortId);
+        reporter.setDaemon(true);
+        reporter.start();
+
+        ExecutorService pool = Executors.newFixedThreadPool(partitions, r -> {
+            Thread t = new Thread(r, "mask-target-" + shortId);
+            t.setDaemon(true);
+            return t;
+        });
+        int finalPartitions = partitions;
+        long finalMin = min;
+        long finalMax = max;
+        long[] finalBounds = bounds;
+        try {
+            List<Future<?>> futures = new ArrayList<>(finalPartitions);
+            for (int i = 0; i < finalPartitions; i++) {
+                long lo = i == 0 ? finalMin : finalBounds[i - 1];
+                long hi = i == finalPartitions - 1 ? finalMax : finalBounds[i];
+                boolean lowerInclusive = i == 0;
+                int workerNo = i + 1;
+                futures.add(pool.submit(() -> runTargetPartition(task, ds, plainPwd, sourceTable,
+                        targetTable, pkCol, lowerInclusive, lo, hi, batchSize, colRule,
+                        processed, aggReadMs, aggMaskMs, aggInsertMs, aggCommitMs, aggBatches,
+                        error, stop, workerNo)));
+            }
+            for (Future<?> f : futures) {
+                try {
+                    f.get();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    error.compareAndSet(null, e);
+                    stop.set(true);
+                    break;
+                } catch (ExecutionException e) {
+                    error.compareAndSet(null, e.getCause() == null ? e : e.getCause());
+                    stop.set(true);
+                }
+            }
+        } finally {
+            done.set(true);
+            reporter.interrupt();
+            pool.shutdownNow();
+        }
+
+        Throwable failure = error.get();
+        if (failure != null) {
+            if (failure instanceof SQLException se) {
+                throw se;
+            }
+            throw new SQLException("并行脱敏失败：" + failure.getMessage(), failure);
+        }
+
+        long processedRows = processed.get();
+        long elapsedMs = System.currentTimeMillis() - methodStart;
+        long rowsPerSec = elapsedMs > 0 ? Math.round(processedRows * 1000.0 / elapsedMs) : 0;
+        updateTaskProgress(taskId, processedRows, estimate, percent(processedRows, estimate));
+        if (timing()) {
+            log.info("[计时汇总] target task={} parallelism={} partitions={} 行={} 合计={}ms",
+                    taskId, parallelism, finalPartitions, processedRows, elapsedMs);
+        }
+        log.info("[METRICS] type=target_summary task={} mode=target parallelism={} partitions={} "
+                        + "batch_size={} rows={} elapsed_ms={} rows_per_sec={} "
+                        + "read_ms={} mask_ms={} insert_ms={} commit_ms={} batches={}",
+                taskId, parallelism, finalPartitions, batchSize, processedRows, elapsedMs, rowsPerSec,
+                aggReadMs.get(), aggMaskMs.get(), aggInsertMs.get(), aggCommitMs.get(), aggBatches.get());
+
+        TargetOutcome out = new TargetOutcome();
+        out.processedRows = processedRows;
+        out.samples = samples;
+        out.target = targetTable;
+        out.parallelism = finalPartitions;
+        out.partitions = finalPartitions;
+        timingEnd(taskId, "runTargetParallel", methodStart);
+        return out;
+    }
+
+    /** 单个分区 worker：独立连接，范围内 keyset 分页读取 → 脱敏 → 批量 INSERT。 */
+    private void runTargetPartition(MaskTask task, DsDatasource ds, String plainPwd,
+                                    String sourceTable, String targetTable, String pkCol,
+                                    boolean lowerInclusive, long lower, long upper, int batchSize,
+                                    Map<String, MaskRule> colRule, AtomicLong processed,
+                                    AtomicLong aggReadMs, AtomicLong aggMaskMs,
+                                    AtomicLong aggInsertMs, AtomicLong aggCommitMs, AtomicInteger aggBatches,
+                                    AtomicReference<Throwable> error, AtomicBoolean stop, int workerNo) {
+        boolean acquired = false;
+        long totalReadMs = 0L;
+        long totalMaskMs = 0L;
+        long totalInsertMs = 0L;
+        long totalCommitMs = 0L;
+        long totalBatchMs = 0L;
+        int batches = 0;
+        long rows = 0L;
+        try {
+            try {
+                acquired = parallelSemaphore.tryAcquire(60, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new SQLException("等待并行许可被中断");
+            }
+            if (!acquired) {
+                throw new SQLException("并行 worker 已达到全局上限，等待许可超时");
+            }
+            try (Connection conn = connectionFactory.connect(ds, plainPwd)) {
+                conn.setAutoCommit(true);
+                boolean first = true;
+                long lastPk = lower;
+                while (!stop.get()) {
+                    long t0 = System.currentTimeMillis();
+                    Batch batch = readTargetBatch(conn, sourceTable, pkCol,
+                            first ? lowerInclusive : false, first ? lower : lastPk, upper, batchSize);
+                    long readMs = System.currentTimeMillis() - t0;
+                    if (batch.rows.isEmpty()) {
+                        break;
+                    }
+                    totalReadMs += readMs;
+
+                    long tm = System.currentTimeMillis();
+                    List<Object[]> masked = maskRows(batch, colRule);
+                    long maskMs = System.currentTimeMillis() - tm;
+                    totalMaskMs += maskMs;
+
+                    long[] ic = insertTargetBatch(conn, targetTable, batch.columns, masked);
+                    totalInsertMs += ic[0];
+                    totalCommitMs += ic[1];
+                    totalBatchMs += System.currentTimeMillis() - t0;
+                    batches++;
+                    rows += batch.rows.size();
+                    processed.addAndGet(batch.rows.size());
+                    lastPk = ((Number) batch.lastPk[0]).longValue();
+                    first = false;
+
+                    if (timing()) {
+                        log.info("[计时] target worker={} 批次={} 行={} 读取={}ms 脱敏={}ms 插入={}ms 提交={}ms 合计={}ms",
+                                workerNo, batches, batch.rows.size(), readMs, maskMs, ic[0], ic[1],
+                                System.currentTimeMillis() - t0);
+                    }
+                    throttle();
+                }
+            }
+            aggReadMs.addAndGet(totalReadMs);
+            aggMaskMs.addAndGet(totalMaskMs);
+            aggInsertMs.addAndGet(totalInsertMs);
+            aggCommitMs.addAndGet(totalCommitMs);
+            aggBatches.addAndGet(batches);
+            log.info("[METRICS] type=target_worker task={} worker={} range_lo={} range_hi={} "
+                            + "rows={} batches={} read_ms={} mask_ms={} insert_ms={} commit_ms={} total_ms={}",
+                    task.getId(), workerNo, lower, upper, rows, batches,
+                    totalReadMs, totalMaskMs, totalInsertMs, totalCommitMs, totalBatchMs);
+            if (timing()) {
+                log.info("[计时汇总] target worker={} 批次={} 行={} 插入={}ms 提交={}ms 数据合计={}ms",
+                        workerNo, batches, rows, totalInsertMs, totalCommitMs, totalBatchMs);
+            }
+        } catch (Throwable e) {
+            log.warn("[METRICS] type=target_worker_error task={} worker={} range_lo={} range_hi={} "
+                            + "rows={} batches={} error={}",
+                    task.getId(), workerNo, lower, upper, rows, batches, e.getMessage());
+            error.compareAndSet(null, e);
+            stop.set(true);
+        } finally {
+            if (acquired) {
+                parallelSemaphore.release();
+            }
+        }
+    }
+
+    /** 在 (lower, upper] 范围内按主键 keyset 分页读取一批。 */
+    private Batch readTargetBatch(Connection conn, String sourceTable, String pkCol,
+                                  boolean lowerInclusive, long lower, long upper, int limit) throws SQLException {
+        StringBuilder sql = new StringBuilder("SELECT * FROM ").append(sourceTable)
+                .append(" WHERE ").append(quote(pkCol))
+                .append(lowerInclusive ? " >= ?" : " > ?")
+                .append(" AND ").append(quote(pkCol)).append(" <= ?")
+                .append(" ORDER BY ").append(quote(pkCol))
+                .append(" LIMIT ?");
+        try (PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+            ps.setLong(1, lower);
+            ps.setLong(2, upper);
+            ps.setInt(3, limit);
+            try (ResultSet rs = ps.executeQuery()) {
+                ResultSetMetaData md = rs.getMetaData();
+                int colCount = md.getColumnCount();
+                List<String> columns = new ArrayList<>(colCount);
+                for (int i = 1; i <= colCount; i++) {
+                    columns.add(md.getColumnLabel(i));
+                }
+                int[] pkIdx = indexesOf(columns, List.of(pkCol));
+                List<Object[]> rows = new ArrayList<>();
+                Object[] lastPk = null;
+                while (rs.next()) {
+                    Object[] row = new Object[colCount];
+                    for (int i = 0; i < colCount; i++) {
+                        row[i] = rs.getObject(i + 1);
+                    }
+                    rows.add(row);
+                    lastPk = new Object[]{row[pkIdx[0]]};
+                }
+                return new Batch(columns, rows, lastPk);
+            }
+        }
+    }
+
+    /** 复制一份行并脱敏，保证重试时不会对已脱敏的值再次脱敏。 */
+    private List<Object[]> maskRows(Batch batch, Map<String, MaskRule> colRule) {
+        List<Integer> idx = new ArrayList<>();
+        List<MaskRule> rules = new ArrayList<>();
+        for (Map.Entry<String, MaskRule> e : colRule.entrySet()) {
+            int i = indexOfIgnoreCase(batch.columns, e.getKey());
+            if (i >= 0) {
+                idx.add(i);
+                rules.add(e.getValue());
+            }
+        }
+        List<Object[]> out = new ArrayList<>(batch.rows.size());
+        for (Object[] row : batch.rows) {
+            Object[] copy = row.clone();
+            for (int m = 0; m < idx.size(); m++) {
+                int i = idx.get(m);
+                if (copy[i] != null) {
+                    copy[i] = mask(rules.get(m), copy[i]);
+                }
+            }
+            out.add(copy);
+        }
+        return out;
+    }
+
+    /** 批量写入目标表，返回 [executeBatch 耗时, commit 耗时]。 */
+    private long[] insertTargetBatch(Connection conn, String targetTable, List<String> columns,
+                                     List<Object[]> rows) throws SQLException {
+        String sql = buildInsertSql(targetTable, columns);
+        int attempt = 0;
+        while (true) {
+            try {
+                conn.setAutoCommit(false);
+                long t = System.currentTimeMillis();
+                try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                    for (Object[] row : rows) {
+                        for (int i = 0; i < row.length; i++) {
+                            ps.setObject(i + 1, row[i]);
+                        }
+                        ps.addBatch();
+                    }
+                    ps.executeBatch();
+                }
+                long insertMs = System.currentTimeMillis() - t;
+                t = System.currentTimeMillis();
+                conn.commit();
+                long commitMs = System.currentTimeMillis() - t;
+                conn.setAutoCommit(true);
+                return new long[]{insertMs, commitMs};
+            } catch (SQLException e) {
+                rollbackQuietly(conn);
+                restoreAutoCommit(conn);
+                if (isRetryable(e) && attempt < props.getMaxRetries()) {
+                    attempt++;
+                    log.warn("target worker 批次失败（errorCode={}），第 {} 次重试：{}",
+                            e.getErrorCode(), attempt, e.getMessage());
+                    sleepQuietly(props.getRetryBackoffMs() * attempt);
+                    continue;
+                }
+                throw e;
+            }
+        }
+    }
+
+    private long[] minMax(Connection conn, String sourceTable, String pkCol) throws SQLException {
+        String sql = "SELECT MIN(" + quote(pkCol) + "), MAX(" + quote(pkCol) + ") FROM " + sourceTable;
+        try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(sql)) {
+            if (!rs.next()) {
+                return null;
+            }
+            long min = rs.getLong(1);
+            boolean minNull = rs.wasNull();
+            long max = rs.getLong(2);
+            boolean maxNull = rs.wasNull();
+            if (minNull || maxNull) {
+                return null;
+            }
+            return new long[]{min, max};
+        }
+    }
+
+    private boolean isIntegralType(int sqlType) {
+        return sqlType == Types.TINYINT
+                || sqlType == Types.SMALLINT
+                || sqlType == Types.INTEGER
+                || sqlType == Types.BIGINT;
     }
 
     // =====================================================================
@@ -1342,5 +1767,7 @@ public class MaskEngine {
         long processedRows;
         List<Map<String, Object>> samples;
         String target;
+        int parallelism = 1;
+        int partitions = 1;
     }
 }

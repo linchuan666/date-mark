@@ -66,3 +66,21 @@ datamask:
     max-retries: 3            # 死锁/锁等待超时重试次数
     retry-backoff-ms: 500     # 重试退避基数（毫秒）
     timing-log: true          # 调试：打印方法/批次耗时日志（生产建议 false）
+    target-parallelism: 4     # target 模式并行 worker 数：1=单线程；2-4 需实测
+    target-parallelism-max: 4 # 全局并发硬上限（2C2G 数据库不要调高）
+
+# 日志：控制台 + 文件（便于压测时用 [METRICS] 行做量化统计）
+logging:
+  file:
+    # 固定写到用户目录，避免 IDEA / 命令行工作目录不同导致找不到文件
+    # Windows: C:\Users\<用户名>\datamask-logs\datamask.log
+    name: ${user.home}/datamask-logs/datamask.log
+  logback:
+    rollingpolicy:
+      max-file-size: 50MB
+      max-history: 7
+      total-size-cap: 500MB
+  pattern:
+    file: "%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] %logger{36} - %msg%n"
+  level:
+    com.datamask: INFO

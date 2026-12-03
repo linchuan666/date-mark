@@ -1,9 +1,11 @@
 package com.datamask.config;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.ThreadPoolExecutor;
 
 /**
@@ -35,5 +37,34 @@ public class TaskThreadPoolConfig {
         executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
         executor.initialize();
         return executor;
+    }
+
+    /**
+     * 精确行数统计专用线程池。
+     * <p>与脱敏线程池隔离，避免 COUNT(*) 阻塞脱敏任务；队列满时直接拒绝，
+     * 由调用方提示“统计任务过多”，而不是把长查询压到 HTTP 线程上执行。</p>
+     */
+    @Bean("countExecutor")
+    public ThreadPoolTaskExecutor countExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(1);
+        executor.setMaxPoolSize(2);
+        executor.setQueueCapacity(20);
+        executor.setKeepAliveSeconds(60);
+        executor.setThreadNamePrefix("count-");
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.AbortPolicy());
+        executor.initialize();
+        return executor;
+    }
+
+    /**
+     * target 模式并行 worker 的全局许可。
+     * <p>多个脱敏任务同时运行时，所有任务的 worker 总数也不会超过该值，
+     * 避免把数据库连接数/CPU 打满。默认 4。</p>
+     */
+    @Bean("maskParallelSemaphore")
+    public Semaphore maskParallelSemaphore(
+            @Value("${datamask.mask.target-parallelism-max:4}") int max) {
+        return new Semaphore(Math.max(1, max), true);
     }
 }

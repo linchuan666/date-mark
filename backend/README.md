@@ -91,6 +91,8 @@ com.datamask
 | DELETE | `/discovery-tasks/{id}` | `discovery:task:delete` |
 | POST | `/discovery-tasks/{id}/trigger` | `discovery:task:trigger` |
 | PUT | `/discovery-tasks/{id}/schedule` | `discovery:task:add`（暂复用） |
+| POST | `/discovery-tasks/{id}/exact-count` | `discovery:task:list`（异步精确统计行数，每表 3 秒超时） |
+| GET | `/discovery-tasks/{id}/exact-count` | `discovery:task:list`（查询统计状态） |
 
 ### 脱敏规则 / 任务
 
@@ -163,8 +165,10 @@ com.datamask
 ### 脱敏任务
 
 - **target 模式**：`SELECT` 源表 → 内存中按字段规则脱敏 → 批量写入目标表；运行前 `DROP + CREATE TABLE ... LIKE` 目标表。
+  - **并行装载（`parallel-direct`）**：当 `target-parallelism > 1` 且源表为单列整型主键时，按主键范围切分为 N 个分区，每个 worker 使用独立连接 + keyset 分页，并行读取、脱敏、批量写入同一目标表。
+  - 多个任务共享全局 `Semaphore`，总 worker 数不超过 `target-parallelism-max`（默认 4）；非单列/非整型主键自动回退单线程。
 - **inplace 模式**：要求源表有主键；按主键 keyset 分页，每批在同一事务内写备份表、`UPDATE` 源表、更新游标；失败可从游标续跑。
-- **配置**（`application.yml` → `datamask.mask`）：`batch-size`、`backup-mode`、`throttle-ms`、`max-retries`、`retry-backoff-ms`、`timing-log`。
+- **配置**（`application.yml` → `datamask.mask`）：`batch-size`、`backup-mode`、`throttle-ms`、`max-retries`、`retry-backoff-ms`、`timing-log`、`target-parallelism`、`target-parallelism-max`。
 - **异步**：立即执行的任务由 `maskExecutor` 线程池运行；前端每秒轮询 `GET /mask-tasks/{id}` 更新进度。
 - **结果**：`mask_task.result` 存 JSON，包含 `samples`（字段级脱敏前后样例）、`totalRows`、`elapsedMs`、`backup` 等。
 

@@ -15,7 +15,9 @@ import com.datamask.domain.vo.resp.DiscoveryHitVO;
 import com.datamask.domain.vo.resp.DiscoveryResultVO;
 import com.datamask.domain.vo.resp.DiscoverySummaryVO;
 import com.datamask.domain.vo.resp.DiscoveryTaskVO;
+import com.datamask.domain.vo.resp.ExactCountResultVO;
 import com.datamask.domain.vo.resp.SampleResultVO;
+import com.datamask.domain.vo.resp.TableCountVO;
 import com.datamask.dto.DiscoveryTaskDTO;
 import com.datamask.dto.ScheduleUpdateDTO;
 import com.datamask.exception.BusinessException;
@@ -31,16 +33,21 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.core.task.TaskRejectedException;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.stereotype.Service;
 
 import java.sql.Connection;
+import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
 /**
@@ -58,6 +65,10 @@ public class DiscoveryTaskServiceImpl implements DiscoveryTaskService {
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final int SAMPLE_ROWS = 20;
     private static final Pattern SAFE_TABLE = Pattern.compile("^[A-Za-z0-9_]+$");
+    /** 精确统计单表超时秒数 */
+    private static final int EXACT_COUNT_TIMEOUT_SECONDS = 3;
+    /** 精确统计数据在内存中的保留时长：30 分钟 */
+    private static final long EXACT_COUNT_JOB_TTL_MS = 30 * 60 * 1000L;
 
     @Resource
     private DiscTaskMapper discTaskMapper;
@@ -77,6 +88,11 @@ public class DiscoveryTaskServiceImpl implements DiscoveryTaskService {
     private MetadataReader metadataReader;
     @Resource
     private QuartzTaskScheduler quartzTaskScheduler;
+    @Resource(name = "countExecutor")
+    private ThreadPoolTaskExecutor countExecutor;
+
+    /** 精确统计任务的内存状态，key = 发现任务 ID。 */
+    private final Map<String, ExactCountState> exactCountJobs = new ConcurrentHashMap<>();
 
     @Override
     public List<DiscoveryTaskVO> list() {
@@ -334,6 +350,185 @@ public class DiscoveryTaskServiceImpl implements DiscoveryTaskService {
             }
         }
         return map;
+    }
+
+    // =====================================================================
+    // 精确行数统计（异步 + 每表超时回退估算）
+    // =====================================================================
+
+    @Override
+    public ExactCountResultVO startExactCount(String id) {
+        DiscTask task = getOrThrow(id);
+        purgeOldExactCountJobs();
+        ExactCountState running = exactCountJobs.get(id);
+        if (running != null && "running".equals(running.status)) {
+            return toExactCountVO(id, running);
+        }
+        ExactCountState state = new ExactCountState();
+        state.status = "running";
+        state.startedAt = now();
+        exactCountJobs.put(id, state);
+        try {
+            countExecutor.execute(() -> doExactCount(task, state));
+        } catch (TaskRejectedException e) {
+            state.status = "failed";
+            state.message = "精确统计任务过多，请稍后再试";
+            state.finishedAt = now();
+            state.finishedMs = System.currentTimeMillis();
+        }
+        return toExactCountVO(id, state);
+    }
+
+    @Override
+    public ExactCountResultVO getExactCount(String id) {
+        getOrThrow(id);
+        ExactCountState state = exactCountJobs.get(id);
+        if (state == null) {
+            ExactCountResultVO idle = new ExactCountResultVO();
+            idle.setTaskId(id);
+            idle.setStatus("idle");
+            return idle;
+        }
+        return toExactCountVO(id, state);
+    }
+
+    private void doExactCount(DiscTask task, ExactCountState state) {
+        List<TableCountVO> result = new ArrayList<>();
+        long total = 0L;
+        int exact = 0;
+        int estimated = 0;
+        try {
+            DsDatasource ds = dsDatasourceMapper.selectById(task.getSourceId());
+            if (ds == null) {
+                throw new BusinessException(ResultCode.ERROR, "数据源不存在");
+            }
+            List<String> tableNames = readJson(task.getTableIds(), new TypeReference<List<String>>() {
+            });
+            if (tableNames == null) {
+                tableNames = new ArrayList<>();
+            }
+            boolean canCount = supportsExactCount(ds.getType());
+            try (Connection conn = canCount ? connectionFactory.connect(ds, decrypt(ds.getPassword())) : null) {
+                for (String tableName : tableNames) {
+                    if (tableName == null || !SAFE_TABLE.matcher(tableName).matches()) {
+                        continue;
+                    }
+                    TableCountVO item = new TableCountVO();
+                    item.setTableName(tableName);
+                    Long fallback = estimatedRows(ds.getId(), tableName);
+                    if (!canCount) {
+                        item.setCount(fallback);
+                        item.setExact(false);
+                        item.setError("该数据源类型不支持精确统计");
+                        estimated++;
+                    } else {
+                        try {
+                            item.setCount(countRows(conn, tableName, ds.getType()));
+                            item.setExact(true);
+                            exact++;
+                        } catch (SQLException e) {
+                            item.setCount(fallback);
+                            item.setExact(false);
+                            item.setError(extractError(e));
+                            estimated++;
+                        }
+                    }
+                    if (item.getCount() != null) {
+                        total += item.getCount();
+                    }
+                    result.add(item);
+                }
+            }
+            state.tables = result;
+            state.total = total;
+            state.exactCount = exact;
+            state.estimatedCount = estimated;
+            state.status = "success";
+            state.message = result.isEmpty()
+                    ? "任务未选择可统计的表"
+                    : String.format("共 %d 张表：%d 张精确，%d 张估算", result.size(), exact, estimated);
+        } catch (Exception e) {
+            state.tables = result;
+            state.total = total;
+            state.exactCount = exact;
+            state.estimatedCount = estimated;
+            state.status = "failed";
+            state.message = extractError(e);
+        } finally {
+            state.finishedAt = now();
+            state.finishedMs = System.currentTimeMillis();
+        }
+    }
+
+    /** 只对支持 COUNT(*) 且可控超时的数据源做精确统计；Hive 等直接回退估算。 */
+    private boolean supportsExactCount(String type) {
+        return "MySQL".equalsIgnoreCase(type)
+                || "StarRocks".equalsIgnoreCase(type)
+                || "Oracle".equalsIgnoreCase(type);
+    }
+
+    private long countRows(Connection conn, String tableName, String type) throws SQLException {
+        String hint = "MySQL".equalsIgnoreCase(type)
+                ? "/*+ MAX_EXECUTION_TIME(" + EXACT_COUNT_TIMEOUT_SECONDS * 1000 + ") */ "
+                : "";
+        String sql = "SELECT " + hint + "COUNT(*) FROM " + quoteIdentifier(tableName, type);
+        try (Statement st = conn.createStatement()) {
+            st.setQueryTimeout(EXACT_COUNT_TIMEOUT_SECONDS);
+            try (ResultSet rs = st.executeQuery(sql)) {
+                return rs.next() ? rs.getLong(1) : 0L;
+            }
+        }
+    }
+
+    private String quoteIdentifier(String tableName, String type) {
+        String clean = tableName.replace("`", "").replace("\"", "");
+        if ("Oracle".equalsIgnoreCase(type)) {
+            return "\"" + clean + "\"";
+        }
+        return "`" + clean + "`";
+    }
+
+    private Long estimatedRows(String dsId, String tableName) {
+        DsTable table = dsTableMapper.selectOne(new LambdaQueryWrapper<DsTable>()
+                .eq(DsTable::getDsId, dsId)
+                .eq(DsTable::getTableName, tableName));
+        return table == null || table.getEstimatedRows() == null ? 0L : table.getEstimatedRows();
+    }
+
+    private ExactCountResultVO toExactCountVO(String taskId, ExactCountState state) {
+        ExactCountResultVO vo = new ExactCountResultVO();
+        vo.setTaskId(taskId);
+        vo.setStatus(state.status);
+        vo.setTotal(state.total);
+        vo.setTableCount(state.tables.size());
+        vo.setExactCount(state.exactCount);
+        vo.setEstimatedCount(state.estimatedCount);
+        vo.setMessage(state.message);
+        vo.setStartedAt(state.startedAt);
+        vo.setFinishedAt(state.finishedAt);
+        vo.setTables(new ArrayList<>(state.tables));
+        return vo;
+    }
+
+    private void purgeOldExactCountJobs() {
+        long cutoff = System.currentTimeMillis() - EXACT_COUNT_JOB_TTL_MS;
+        exactCountJobs.entrySet().removeIf(e -> {
+            ExactCountState s = e.getValue();
+            return s.finishedMs > 0 && s.finishedMs < cutoff;
+        });
+    }
+
+    /** 异步统计任务的内存状态。 */
+    private static final class ExactCountState {
+        volatile String status = "running";
+        volatile long total;
+        volatile int exactCount;
+        volatile int estimatedCount;
+        volatile String message;
+        volatile String startedAt;
+        volatile String finishedAt;
+        volatile long finishedMs;
+        volatile List<TableCountVO> tables = new ArrayList<>();
     }
 
     // ---- 实体 / VO 转换 ----

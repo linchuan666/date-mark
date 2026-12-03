@@ -133,6 +133,8 @@ export const api = {
   deleteDiscoveryTask(id) { return request('/api/discovery-tasks/' + id, { method: 'DELETE' }) },
   triggerDiscoveryTask(id) { return request('/api/discovery-tasks/' + id + '/trigger', { method: 'POST' }) },
   updateDiscoverySchedule(id, body) { return request('/api/discovery-tasks/' + id + '/schedule', { method: 'PUT', headers: jsonHeaders(), body: JSON.stringify(body) }) },
+  startDiscoveryExactCount(id) { return request('/api/discovery-tasks/' + id + '/exact-count', { method: 'POST' }) },
+  getDiscoveryExactCount(id) { return request('/api/discovery-tasks/' + id + '/exact-count') },
 
   // 脱敏任务
   createMaskTask(body) { return request('/api/mask-tasks', { method: 'POST', headers: jsonHeaders(), body: JSON.stringify(body) }) },

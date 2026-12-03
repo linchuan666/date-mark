@@ -38,4 +38,16 @@ public class MaskEngineProperties {
 
     /** 是否打印方法级/批次级耗时日志（调试用；生产建议 false，避免日志过多） */
     private boolean timingLog = false;
+
+    /**
+     * target 模式并行 worker 数。
+     * <p>1 = 单线程（默认，兼容原有行为）；建议按数据库能力配置，2–4 为宜。</p>
+     */
+    private int targetParallelism = 1;
+
+    /**
+     * 并发的硬上限，防止配置过大压垮数据库或网络。
+     * <p>2 核 2G 的数据库建议保持默认 4，不要调高。</p>
+     */
+    private int targetParallelismMax = 4;
 }

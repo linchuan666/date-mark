@@ -1,8 +1,9 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Icon from '../components/Icon.vue'
 import { findDiscTask, findSource, discRuleById, getDiscoveryResult, triggerDiscovery, retryDiscovery } from '../store'
+import { api } from '../api'
 import { statusMeta } from '../utils'
 import { toast } from '../toast'
 
@@ -14,13 +15,69 @@ const src = computed(() => (t.value ? findSource(t.value.sourceId) : null))
 const res = computed(() => (t.value && t.value.status === 'success' ? getDiscoveryResult(t.value) : null))
 const ruleNames = computed(() => (t.value ? t.value.ruleIds.map((id) => { const r = discRuleById(id); return r ? r.name : id }) : []))
 
+// ---- 精确行数统计（异步，每表最多 3 秒，超时回退估算） ----
+const exact = ref(null)
+const exactLoading = ref(false)
+let exactTimer = null
+
+function clearExactTimer() {
+  if (exactTimer) { clearInterval(exactTimer); exactTimer = null }
+}
+
+async function pollExact() {
+  if (!t.value) { clearExactTimer(); exactLoading.value = false; return }
+  try {
+    const r = await api.getDiscoveryExactCount(t.value.id)
+    exact.value = r
+    if (r.status !== 'running') {
+      clearExactTimer()
+      exactLoading.value = false
+    }
+  } catch (err) {
+    clearExactTimer()
+    exactLoading.value = false
+    toast(err.message, 'error')
+  }
+}
+
+async function exactCount() {
+  if (exactLoading.value) return
+  exactLoading.value = true
+  try {
+    const r = await api.startDiscoveryExactCount(t.value.id)
+    exact.value = r
+    if (r.status === 'running') {
+      clearExactTimer()
+      exactTimer = setInterval(pollExact, 1000)
+    } else {
+      exactLoading.value = false
+    }
+  } catch (err) {
+    exactLoading.value = false
+    toast(err.message, 'error')
+  }
+}
+
+watch(() => route.params.id, () => {
+  clearExactTimer()
+  exact.value = null
+  exactLoading.value = false
+})
+onUnmounted(clearExactTimer)
+
 async function trigger() {
+  clearExactTimer()
+  exact.value = null
+  exactLoading.value = false
   try {
     const saved = await triggerDiscovery(t.value.id)
     toast(saved.status === 'success' ? '任务执行完成' : ('任务执行失败：' + (saved.error || '')), saved.status === 'success' ? 'success' : 'warning')
   } catch (err) { toast(err.message, 'error') }
 }
 async function retry() {
+  clearExactTimer()
+  exact.value = null
+  exactLoading.value = false
   try {
     const saved = await retryDiscovery(t.value.id)
     toast(saved.status === 'success' ? '任务执行完成' : ('任务执行失败：' + (saved.error || '')), saved.status === 'success' ? 'success' : 'warning')
@@ -43,6 +100,7 @@ async function retry() {
         <button class="btn btn-secondary" @click="router.push('/discovery-tasks')"><Icon name="arrowRight" :size="16" />返回</button>
         <button v-if="t.status === 'pending'" class="btn btn-primary" @click="trigger"><Icon name="play" :size="16" />立即触发</button>
         <button v-if="t.status === 'success'" class="btn btn-primary" @click="trigger"><Icon name="refresh" :size="16" />重新扫描</button>
+        <button v-if="t.status === 'success'" class="btn btn-secondary" :disabled="exactLoading" @click="exactCount"><Icon name="zap" :size="16" />{{ exactLoading ? '统计中…' : '精确统计' }}</button>
         <button v-if="t.status === 'failed'" class="btn btn-primary" @click="retry"><Icon name="refresh" :size="16" />重试</button>
       </div>
     </div>
@@ -73,8 +131,26 @@ async function retry() {
     <template v-if="t.status === 'success' && res">
       <div class="result-summary">
         <div class="result-chip"><div class="r-num">{{ res.summary.tables }}</div><div class="r-label">扫描表数</div></div>
-        <div class="result-chip"><div class="r-num">{{ res.summary.rows.toLocaleString() }}</div><div class="r-label">扫描行数</div></div>
+        <div class="result-chip"><div class="r-num">{{ res.summary.rows.toLocaleString() }}</div><div class="r-label" title="基于元数据估算，非实际扫描行数">估算行数</div></div>
         <div class="result-chip"><div class="r-num" style="color:var(--primary)">{{ res.summary.hits }}</div><div class="r-label">命中字段数</div></div>
+        <div v-if="exact && exact.status === 'success'" class="result-chip">
+          <div class="r-num">{{ exact.total.toLocaleString() }}</div>
+          <div class="r-label">{{ exact.estimatedCount ? '统计行数（含估算）' : '精确行数' }}</div>
+        </div>
+      </div>
+
+      <div v-if="exact" class="callout" :class="exact.status === 'failed' ? 'callout-warn' : 'callout-info'" style="margin-bottom:16px">
+        <Icon :name="exact.status === 'failed' ? 'alert' : 'zap'" :size="18" />
+        <div>
+          <span class="callout-title">{{ exact.status === 'running' ? '正在精确统计行数…' : (exact.status === 'failed' ? '精确统计失败' : (exact.status === 'idle' ? '尚未统计' : '精确统计完成')) }}</span>
+          {{ exact.message || '每表最多等待 3 秒，超时自动回退为估算值。' }}
+          <div v-if="exact.tables && exact.tables.length" style="margin-top:8px;display:flex;flex-wrap:wrap;gap:8px">
+            <span v-for="tc in exact.tables" :key="tc.tableName" class="match-chip" :title="tc.error || ''">
+              {{ tc.tableName }}：{{ tc.count != null ? tc.count.toLocaleString() : '—' }}
+              <b style="margin-left:4px">{{ tc.exact ? '精确' : '估算' }}</b>
+            </span>
+          </div>
+        </div>
       </div>
       <div class="card">
         <div class="card-head"><div><div class="card-title">发现结果明细</div><div class="card-sub">命中敏感类型的表与字段</div></div></div>
