@@ -93,6 +93,40 @@ CREATE TABLE IF NOT EXISTS sys_config (
     PRIMARY KEY (config_key)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '系统配置';
 
+-- -------------------------------------------------------------
+-- 实时同步任务（binlog → 目标表）
+-- -------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS sync_task (
+    id            VARCHAR(64)  NOT NULL COMMENT '主键（UUID）',
+    tenant_id     VARCHAR(64)  DEFAULT 't1' COMMENT '租户ID',
+    name          VARCHAR(128) NOT NULL COMMENT '任务名称',
+    source_id     VARCHAR(64)  NOT NULL COMMENT '数据源ID',
+    source_table  VARCHAR(128) NOT NULL COMMENT '源表',
+    target_db     VARCHAR(128) DEFAULT NULL COMMENT '目标库',
+    target_table  VARCHAR(128) NOT NULL COMMENT '目标表',
+    field_rules   TEXT         DEFAULT NULL COMMENT '字段规则 JSON',
+    status        VARCHAR(16)  DEFAULT 'paused' COMMENT 'paused/running/failed',
+    binlog_file   VARCHAR(255) DEFAULT NULL COMMENT 'binlog 文件',
+    binlog_pos    BIGINT       DEFAULT NULL COMMENT 'binlog 位置',
+    last_event_at VARCHAR(32)  DEFAULT NULL COMMENT '最近事件时间',
+    last_error    VARCHAR(512) DEFAULT NULL COMMENT '最近错误',
+    create_by     VARCHAR(64)  DEFAULT NULL,
+    update_by     VARCHAR(64)  DEFAULT NULL,
+    create_date   VARCHAR(32)  DEFAULT NULL,
+    update_date   VARCHAR(32)  DEFAULT NULL,
+    PRIMARY KEY (id),
+    KEY idx_sync_tenant (tenant_id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '实时同步任务';
+
+CREATE TABLE IF NOT EXISTS sync_checkpoint (
+    task_id     VARCHAR(64)  NOT NULL COMMENT '同步任务ID',
+    binlog_file VARCHAR(255) DEFAULT NULL COMMENT 'binlog 文件',
+    binlog_pos  BIGINT       DEFAULT NULL COMMENT 'binlog 位置',
+    gtid_set    TEXT         DEFAULT NULL COMMENT 'GTID',
+    update_time DATETIME     DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+    PRIMARY KEY (task_id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '同步位点';
+
 -- =============================================================
 -- 种子数据（INSERT IGNORE：重复执行不会报错、不会重复插入）
 -- =============================================================
@@ -163,7 +197,14 @@ INSERT IGNORE INTO sys_menu (menu_id, parent_id, menu_name, menu_type, perms, pa
     -- 菜单：性能配置
     (602, 6, '性能配置', 'C', 'system:config:view', '/settings', 'SettingsView', '0', '0', '0'),
     (6021, 602, '配置查询', 'F', 'system:config:view', NULL, NULL, '0', '0', '0'),
-    (6022, 602, '配置修改', 'F', 'system:config:edit', NULL, NULL, '0', '0', '0');
+    (6022, 602, '配置修改', 'F', 'system:config:edit', NULL, NULL, '0', '0', '0'),
+    -- 菜单：实时同步
+    (501, 5, '实时同步', 'C', 'sync:task:list', '/sync-tasks', 'SyncTasksView', '0', '0', '0'),
+    (5011, 501, '同步任务查询', 'F', 'sync:task:list', NULL, NULL, '0', '0', '0'),
+    (5012, 501, '同步任务新增', 'F', 'sync:task:add', NULL, NULL, '0', '0', '0'),
+    (5013, 501, '同步任务修改', 'F', 'sync:task:edit', NULL, NULL, '0', '0', '0'),
+    (5014, 501, '同步任务删除', 'F', 'sync:task:delete', NULL, NULL, '0', '0', '0'),
+    (5015, 501, '同步任务启停', 'F', 'sync:task:start', NULL, NULL, '0', '0', '0');
 
 -- 角色-菜单授权
 -- 超级管理员：拥有全部菜单/权限
@@ -178,7 +219,8 @@ INSERT IGNORE INTO sys_role_menu (role_id, menu_id) VALUES
     (1,4011),(1,4012),(1,4013),(1,4014),
     (1,6001),(1,6002),(1,6003),(1,6004),(1,6005),
     (1,6011),(1,6012),(1,6013),(1,6014),(1,6015),
-    (1,602),(1,6021),(1,6022);
+    (1,602),(1,6021),(1,6022),
+    (1,501),(1,5011),(1,5012),(1,5013),(1,5014),(1,5015);
 -- 普通用户：仅总览 + 运维中心（只读示例，可按需调整）
 INSERT IGNORE INTO sys_role_menu (role_id, menu_id) VALUES
     (2,1),(2,100),(2,5),(2,500);

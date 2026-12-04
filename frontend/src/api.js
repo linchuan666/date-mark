@@ -175,5 +175,13 @@ export const api = {
     return request('/api/settings/performance', {
       method: 'PUT', headers: jsonHeaders(), body: JSON.stringify(body)
     })
-  }
+  },
+
+  // 实时同步
+  listSyncTasks() { return request('/api/sync-tasks') },
+  createSyncTask(body) { return request('/api/sync-tasks', { method: 'POST', headers: jsonHeaders(), body: JSON.stringify(body) }) },
+  updateSyncTask(id, body) { return request('/api/sync-tasks/' + id, { method: 'PUT', headers: jsonHeaders(), body: JSON.stringify(body) }) },
+  deleteSyncTask(id) { return request('/api/sync-tasks/' + id, { method: 'DELETE' }) },
+  startSyncTask(id) { return request('/api/sync-tasks/' + id + '/start', { method: 'POST' }) },
+  stopSyncTask(id) { return request('/api/sync-tasks/' + id + '/stop', { method: 'POST' }) }
 }

@@ -11,6 +11,7 @@ const routes = [
   { path: '/mask-tasks', component: () => import('./views/MaskTasksView.vue') },
   { path: '/mask-task/:id', component: () => import('./views/MaskTaskDetailView.vue') },
   { path: '/tasks', component: () => import('./views/TaskCenterView.vue') },
+  { path: '/sync-tasks', component: () => import('./views/SyncTasksView.vue') },
   { path: '/users', component: () => import('./views/UsersView.vue') },
   { path: '/roles', component: () => import('./views/RolesView.vue') },
   { path: '/settings', component: () => import('./views/SettingsView.vue') }

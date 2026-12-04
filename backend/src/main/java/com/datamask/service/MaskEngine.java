@@ -102,6 +102,14 @@ public class MaskEngine {
     @Resource
     private ConfigService configService;
 
+    /** 单值脱敏入口，供实时同步等复用。 */
+    public Object maskValue(MaskRule rule, Object value) {
+        if (value == null) {
+            return null;
+        }
+        return mask(rule, value);
+    }
+
     /** 执行脱敏任务（由线程池调用）。 */
     public void execute(String taskId) {
         MaskTask task = maskTaskMapper.selectById(taskId);

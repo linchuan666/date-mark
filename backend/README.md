@@ -129,6 +129,17 @@ com.datamask
 | GET | `/settings/performance` | `system:config:view` |
 | PUT | `/settings/performance` | `system:config:edit` |
 
+### 实时同步（Canal）
+
+| 方法 | 路径 | 权限 |
+|---|---|---|
+| GET | `/sync-tasks` | `sync:task:list` |
+| POST | `/sync-tasks` | `sync:task:add` |
+| PUT | `/sync-tasks/{id}` | `sync:task:edit` |
+| DELETE | `/sync-tasks/{id}` | `sync:task:delete` |
+| POST | `/sync-tasks/{id}/start` | `sync:task:start` |
+| POST | `/sync-tasks/{id}/stop` | `sync:task:start` |
+
 ---
 
 ## 3. 认证与 RBAC
@@ -156,6 +167,7 @@ com.datamask
 | `sys_user` / `sys_role` / `sys_menu` | 用户、角色、菜单/按钮权限 |
 | `sys_user_role` / `sys_role_menu` | 用户-角色、角色-菜单关联 |
 | `sys_config` | 系统配置（默认 worker / batch size / index mode） |
+| `sync_task` / `sync_checkpoint` | 实时同步任务与 binlog 位点 |
 | `ds_datasource` | 数据源连接信息（密码 AES 加密） |
 | `ds_table` / `ds_column` | 元数据缓存，`ds_column` 回填敏感标记 |
 | `disc_rule` / `disc_task` | 发现规则、发现任务（`table_ids` / `rule_ids` 为 JSON） |
@@ -180,6 +192,7 @@ com.datamask
 - **目标表索引**：`target-index-mode` 支持 `keep`（默认，边写边维护）/ `drop`（写入前删二级索引，不重建）/ `rebuild`（写入前删，写完统一重建）。仅处理普通 BTREE / UNIQUE 索引，FULLTEXT / SPATIAL / 函数索引保留原样。
 - **配置**（`application.yml` → `datamask.mask` 为兜底默认值）：`batch-size`、`backup-mode`、`throttle-ms`、`max-retries`、`retry-backoff-ms`、`timing-log`、`target-parallelism`、`target-index-mode`。运行期以后端 `sys_config` 表中的性能配置为准，可在前端「系统管理 → 性能配置」修改。
 - **异步**：立即执行的任务由 `maskExecutor` 线程池运行；前端每秒轮询 `GET /mask-tasks/{id}` 更新进度。
+- **实时同步**：`CanalClientManager` 通过 Canal TCP 客户端订阅源库 binlog，`SyncApplier` 按主键 upsert/delete 目标表并更新 `sync_checkpoint`。部署见 `deploy/canal/README.md`，方案见 `docs/CDC实时同步方案.md`。默认 `datamask.canal.enabled=false`。
 - **结果**：`mask_task.result` 存 JSON，包含 `samples`（字段级脱敏前后样例）、`totalRows`、`elapsedMs`、`backup` 等。
 
 ### 发现任务

@@ -58,6 +58,17 @@ jwt:
 datamask:
   crypto:
     secret: datamask-field-encrypt-secret-please-change-0123456789
+  # Canal 实时同步（部署 Canal Server 后改为 true）
+  canal:
+    enabled: false
+    host: 127.0.0.1
+    port: 11111
+    destination: example
+    username: ""
+    password: ""
+    batch-size: 200
+    timeout-ms: 1000
+    retry-backoff-ms: 5000
   # 大表脱敏引擎参数（千万级表按批处理）
   mask:
     batch-size: 5000         # 每批读取/更新行数
