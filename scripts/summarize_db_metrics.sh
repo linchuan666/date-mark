@@ -13,10 +13,49 @@
 #   - mysqld 进程 CPU 平均/峰值、可用内存最小值
 
 set -u
+
+MODE="all"
+if [ "${1:-}" = "--active" ]; then
+  MODE="active"
+  shift
+fi
+
 IN="${1:-}"
 if [ -z "$IN" ] || [ ! -f "$IN" ]; then
-  echo "usage: $0 <db_metrics.csv>"
+  echo "usage: $0 [--active] <db_metrics.csv>"
+  echo "  --active  只统计 com_insert 发生变化的任务窗口（推荐压测对比用）"
   exit 1
+fi
+
+SOURCE="$IN"
+TMP=""
+if [ "$MODE" = "active" ]; then
+  RANGE=$(awk -F',' '
+    NR > 1 {
+      if ($12 != prev) {
+        if (first == "") first = NR;
+        last = NR;
+      }
+      prev = $12;
+    }
+    END {
+      if (first == "") print "";
+      else print first "," last;
+    }' "$IN")
+
+  if [ -z "$RANGE" ]; then
+    echo "no active window: com_insert never changed in this CSV"
+    exit 1
+  fi
+
+  FIRST="${RANGE%,*}"
+  LAST="${RANGE#*,}"
+  TMP=$(mktemp)
+  trap 'rm -f "$TMP"' EXIT
+  head -1 "$IN" > "$TMP"
+  sed -n "${FIRST},${LAST}p" "$IN" >> "$TMP"
+  SOURCE="$TMP"
+  echo "active_window_lines=${FIRST}-${LAST}"
 fi
 
 awk -F',' '
@@ -54,4 +93,4 @@ END {
   if (mc_n) printf "mysqld_cpu_avg_pct=%.2f\nmysqld_cpu_peak_pct=%.2f\n", mc_sum/mc_n, mc_max;
   if (mem_min != "") printf "mem_available_min_mb=%.0f\n", mem_min;
 }
-' "$IN"
+' "$SOURCE"

@@ -153,8 +153,15 @@ DOCKER_CONTAINER=mysql ./db_monitor.sh 300
 
 ```bash
 chmod +x summarize_db_metrics.sh
+
+# 统计整个监控窗口（含空闲时间）
 ./summarize_db_metrics.sh metrics/db_metrics_20261203_120000.csv
+
+# 只统计任务实际执行的窗口（根据 com_insert 变化识别，推荐压测对比用）
+./summarize_db_metrics.sh --active metrics/db_metrics_20261203_120000.csv
 ```
+
+> `com_insert` 统计的是 INSERT **语句数**，不是行数。batch 2000 + `rewriteBatchedStatements=true` 时，100 万行会产生 500 条多行 INSERT，所以 `com_insert_delta=500` 是正常的。
 
 输出示例：
 
