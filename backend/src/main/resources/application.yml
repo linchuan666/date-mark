@@ -66,9 +66,8 @@ datamask:
     max-retries: 3            # 死锁/锁等待超时重试次数
     retry-backoff-ms: 500     # 重试退避基数（毫秒）
     timing-log: true          # 调试：打印方法/批次耗时日志（生产建议 false）
-    target-parallelism: 4    # target 模式并行 worker 数：1=单线程；2-4 需实测
-    target-parallelism-max: 6  # 全局并发硬上限（2C2G 数据库不要调高）
-    target-index-mode: keep   # target 目标表索引：keep / drop / rebuild
+    target-parallelism: 6     # target 模式并行 worker 数（默认 6，不再设硬上限）
+    target-index-mode: rebuild # target 目标表索引：keep / drop / rebuild
 
 # 日志：控制台 + 文件（便于压测时用 [METRICS] 行做量化统计）
 logging:

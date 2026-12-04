@@ -17,13 +17,14 @@ const MENU_ICONS = {
   '/mask-tasks': 'key',
   '/tasks': 'list',
   '/users': 'user',
-  '/roles': 'shield'
+  '/roles': 'shield',
+  '/settings': 'sliders'
 }
 const PAGE_TITLE = {
   dashboard: '控制台', datasources: '数据源管理', 'discovery-rules': '敏感数据发现 · 规则',
   'discovery-tasks': '敏感数据发现 · 任务', 'discovery-task': '发现任务详情',
   'mask-rules': '脱敏管理 · 规则', 'mask-tasks': '脱敏管理 · 任务', 'mask-task': '脱敏任务详情',
-  tasks: '任务中心', users: '系统管理 · 用户', roles: '系统管理 · 角色'
+  tasks: '任务中心', users: '系统管理 · 用户', roles: '系统管理 · 角色', settings: '系统管理 · 性能配置'
 }
 
 const viewKey = computed(() => route.path.split('/')[1] || 'dashboard')

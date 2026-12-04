@@ -9,6 +9,8 @@
 - target 模式新增 `parallel-direct` 并行装载：按单列整型主键分区，每个 worker 独立连接 + keyset 分页；`target-parallelism` 可配 1–4，全局信号量限制总 worker 数；非单列/非整型主键自动回退单线程。
 - 脱敏结果新增 `parallelism / partitions / rowsPerSec`，详情页展示并发与吞吐。
 - target 模式新增 `target-index-mode`：`keep` / `drop` / `rebuild`，支持写入前删除二级索引、写完后统一重建；新增 `[METRICS] type=index_plan/index_rebuild` 日志与结果字段。
+- 新增前端「系统管理 → 性能配置」页面：可调整 worker 数、batch size、索引策略，默认 6 / 5000 / rebuild；配置存 `sys_config`，下一次任务生效。
+- 移除 worker 硬上限；不同 MySQL 规格可按实际能力配置。
 - 发现任务详情新增「精确统计」：异步对任务选中的表执行 `COUNT(*)`，每表最多等待 3 秒；超时或非 MySQL / StarRocks / Oracle 数据源自动回退为元数据估算值。
 - 「扫描行数」标签更正为「估算行数」，并新增「精确行数 / 统计行数（含估算）」展示。
 - 脱敏任务详情与列表新增「实际处理行数」（`processed_rows`）展示。

@@ -81,6 +81,18 @@ CREATE TABLE IF NOT EXISTS sys_role_menu (
     PRIMARY KEY (role_id, menu_id)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '角色-菜单关联表';
 
+-- -------------------------------------------------------------
+-- 系统配置表（性能配置等）
+-- -------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS sys_config (
+    config_key   VARCHAR(128) NOT NULL COMMENT '配置键',
+    config_value VARCHAR(512) DEFAULT NULL COMMENT '配置值',
+    description  VARCHAR(255) DEFAULT NULL COMMENT '说明',
+    update_by    VARCHAR(64)  DEFAULT NULL COMMENT '更新人',
+    update_time  DATETIME     DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+    PRIMARY KEY (config_key)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '系统配置';
+
 -- =============================================================
 -- 种子数据（INSERT IGNORE：重复执行不会报错、不会重复插入）
 -- =============================================================
@@ -147,7 +159,11 @@ INSERT IGNORE INTO sys_menu (menu_id, parent_id, menu_name, menu_type, perms, pa
     (6012, 601, '角色新增', 'F', 'system:role:add',    NULL, NULL, '0', '0', '0'),
     (6013, 601, '角色修改', 'F', 'system:role:edit',   NULL, NULL, '0', '0', '0'),
     (6014, 601, '角色删除', 'F', 'system:role:delete', NULL, NULL, '0', '0', '0'),
-    (6015, 601, '分配权限', 'F', 'system:role:auth',   NULL, NULL, '0', '0', '0');
+    (6015, 601, '分配权限', 'F', 'system:role:auth',   NULL, NULL, '0', '0', '0'),
+    -- 菜单：性能配置
+    (602, 6, '性能配置', 'C', 'system:config:view', '/settings', 'SettingsView', '0', '0', '0'),
+    (6021, 602, '配置查询', 'F', 'system:config:view', NULL, NULL, '0', '0', '0'),
+    (6022, 602, '配置修改', 'F', 'system:config:edit', NULL, NULL, '0', '0', '0');
 
 -- 角色-菜单授权
 -- 超级管理员：拥有全部菜单/权限
@@ -161,10 +177,17 @@ INSERT IGNORE INTO sys_role_menu (role_id, menu_id) VALUES
     (1,4001),(1,4002),(1,4003),(1,4004),
     (1,4011),(1,4012),(1,4013),(1,4014),
     (1,6001),(1,6002),(1,6003),(1,6004),(1,6005),
-    (1,6011),(1,6012),(1,6013),(1,6014),(1,6015);
+    (1,6011),(1,6012),(1,6013),(1,6014),(1,6015),
+    (1,602),(1,6021),(1,6022);
 -- 普通用户：仅总览 + 运维中心（只读示例，可按需调整）
 INSERT IGNORE INTO sys_role_menu (role_id, menu_id) VALUES
     (2,1),(2,100),(2,5),(2,500);
+
+-- 性能配置默认值（target 模式）
+INSERT IGNORE INTO sys_config (config_key, config_value, description) VALUES
+    ('mask.target-parallelism', '6',     'target 模式默认 worker 数'),
+    ('mask.batch-size',         '5000',  'target 模式默认 batch size'),
+    ('mask.target-index-mode',  'rebuild','target 模式索引策略 keep/drop/rebuild');
 
 -- =============================================================
 -- 数据源（脱敏信息源）+ 元数据缓存表

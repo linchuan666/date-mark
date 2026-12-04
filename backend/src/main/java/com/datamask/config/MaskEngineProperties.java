@@ -22,7 +22,7 @@ import org.springframework.stereotype.Component;
 public class MaskEngineProperties {
 
     /** 每批读取/更新行数 */
-    private int batchSize = 2000;
+    private int batchSize = 5000;
 
     /** 默认备份策略：full（整行备份）/ light（仅主键+脱敏列）/ none（不备份） */
     private String backupMode = "light";
@@ -41,15 +41,9 @@ public class MaskEngineProperties {
 
     /**
      * target 模式并行 worker 数。
-     * <p>1 = 单线程（默认，兼容原有行为）；建议按数据库能力配置，2–4 为宜。</p>
+     * <p>默认 6；不再设置硬上限，按数据库能力自行配置。</p>
      */
-    private int targetParallelism = 1;
-
-    /**
-     * 并发的硬上限，防止配置过大压垮数据库或网络。
-     * <p>2 核 2G 的数据库建议保持默认 4，不要调高。</p>
-     */
-    private int targetParallelismMax = 4;
+    private int targetParallelism = 6;
 
     /**
      * target 模式目标表索引策略：
@@ -60,5 +54,5 @@ public class MaskEngineProperties {
      * </ul>
      * 只处理普通 BTREE / UNIQUE 索引；FULLTEXT / SPATIAL / 函数索引会保留原样。
      */
-    private String targetIndexMode = "keep";
+    private String targetIndexMode = "rebuild";
 }

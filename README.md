@@ -19,6 +19,7 @@
 | 任务调度 | Quartz JDBC JobStore，11 张 `QRTZ_*` 表；启动时恢复调度、清理孤儿触发器 |
 | 认证鉴权 | JWT（access + refresh）；`@RequirePermission` 接口级 RBAC（用户 / 角色 / 菜单按钮） |
 | 多租户 | 数据带 `tenantId`，前端按当前租户过滤（后端数据级隔离仍待补齐，见已知问题） |
+| 性能配置 | 前端「系统管理 → 性能配置」可调 worker / batch size / 索引策略，存 `sys_config`，下一次任务生效 |
 
 ## 技术栈
 

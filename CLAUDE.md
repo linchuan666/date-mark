@@ -38,7 +38,7 @@ npm run build     # 生产构建到 dist/
 - **`src/main.js`** → **`src/App.vue`**：`state.booted` 为 false 时显示恢复登录态；`state.user` 为空时渲染 `LoginView`，否则渲染 `AppShell`（侧边栏 + 顶栏 + `<router-view>`）；挂载 `ToastHost` / `ConfirmDialog`。包含 1 秒定时器：
   - **发现任务**：当前为前端本地模拟进度（随机推进并置 `success`），属于待修复行为；
   - **脱敏任务**：调用 `pollMaskTasks()` 轮询后端真实状态。
-- **`src/router.js`** —— vue-router 4，`createWebHashHistory`。路由：`/dashboard`、`/datasources`、`/discovery-rules`、`/discovery-tasks`、`/discovery-task/:id`、`/mask-rules`、`/mask-tasks`、`/mask-task/:id`、`/tasks`、`/users`、`/roles`。无路由守卫。
+- **`src/router.js`** —— vue-router 4，`createWebHashHistory`。路由：`/dashboard`、`/datasources`、`/discovery-rules`、`/discovery-tasks`、`/discovery-task/:id`、`/mask-rules`、`/mask-tasks`、`/mask-task/:id`、`/tasks`、`/users`、`/roles`、`/settings`。无路由守卫。
 - **`src/store.js`** —— 轻量响应式 store（**不用 Pinia**）。`state` 含 `tenants` / `dataSources` / `discoveryRules` / `discoveryTasks` / `maskRules` / `maskTasks` / `currentTenantId` / `user` / `permissions` / `menus` / `booted`。导出：
   - 访问器（`dsList()` / `discTasks()` / `maskTasks()` / `discRules()`，按 `currentTenantId` 前端过滤）；
   - 结果读取（`getDiscoveryResult` 直接返回 `task.result`；`getMaskSamples` 解析 `result.samples` 并缓存到 `task.samples` —— 重跑时需注意清理）；
@@ -49,7 +49,7 @@ npm run build     # 生产构建到 dist/
 - **`src/icons.js`** —— `ICONS` 内联 SVG body 映射；`src/components/Icon.vue` 用 `v-html` 输出（仅可信静态 body）。
 - **`src/toast.js`** / **`src/confirm.js`** —— 响应式 toast / 确认框状态，由 `ToastHost.vue` / `ConfirmDialog.vue`（Teleport 到 body）渲染。
 - **`src/components/`** —— `AppShell`、`Modal`、`Icon`、`ToastHost`、`ConfirmDialog`、`DataSourceForm`、`DataSourceMeta`、`RuleForm`、`MaskRuleForm`、`DiscoveryWizard`、`MaskWizard`、`ScheduleEditModal`、`UserForm`、`RoleForm`。
-- **`src/views/`** —— 每个路由一个视图，新增 `UsersView`、`RolesView`。
+- **`src/views/`** —— 每个路由一个视图，新增 `UsersView`、`RolesView`、`SettingsView`（性能配置）。
 
 ### 后端（`backend/`）
 
@@ -60,7 +60,7 @@ npm run build     # 生产构建到 dist/
 - **鉴权**：登录签发 JWT（`common/util/JwtUtil`）；`security/JwtInterceptor` 校验 `Authorization: Bearer`，并按方法上的 `@RequirePermission` 做接口级校验（`admin` 角色放行）。白名单：`/auth/login`、`/auth/refresh`、`/tenants`。access token 携带角色与权限，角色变更需等 token 刷新/过期。
 - **RBAC**：`sys_user / sys_role / sys_menu / sys_user_role / sys_role_menu`，权限来自 `sys_menu.perms`。
 - **调度**：Quartz JDBC JobStore（`QRTZ_*` 表），`config/QuartzTaskScheduler` 注册 cron、启动恢复、清理孤儿触发器；`job/DiscoveryJob`、`job/MaskJob`。
-- **脱敏引擎**：`service/MaskEngine`（约 1346 行），支持 `target` / `inplace`、keyset 分页、分批事务、断点续跑、死锁重试、`full/light/none` 备份；参数在 `datamask.mask.*`。
+- **脱敏引擎**：`service/MaskEngine`，支持 `target` / `inplace`、keyset 分页、分批事务、断点续跑、死锁重试、`full/light/none` 备份，以及 target 并行 worker 与 `keep/drop/rebuild` 索引策略；运行期参数来自 `sys_config`（`ConfigService`），`datamask.mask.*` 仅作兜底默认值。
 - **元数据**：`service/MetadataReader` + `service/JdbcConnectionFactory`，缓存到 `ds_table` / `ds_column`。数据源密码用 `common/util/AesEncryptor`（AES-GCM）加密。
 - 实体里 `desc`、`database` 是 MySQL 保留字：`desc` 字段改名为 `description` 并用 `@JsonProperty("desc")` 保持前端键名；`database` 列名用 `db_name`。
 - 历史残留 `executor/`、`resources/mapper/*.xml`、`backend/datamask-backend/` 已删除，不要再引用。
@@ -72,6 +72,7 @@ npm run build     # 生产构建到 dist/
 - **多租户。** 所有记录带 `tenantId`；**当前仅前端按 `currentTenantId` 过滤，后端查询未做数据级隔离**，属于已知安全问题。
 - **新记录 ID。** 由后端生成（MyBatis-Plus `IdType.ASSIGN_UUID`）。前端创建时不传 `id`，用后端返回的实体（含生成 UUID 主键）更新本地缓存。
 - **定时表达式。** 统一使用 Quartz 6 段 cron（如 `0 0 2 * * ?`），后端会校验；前端无本地校验。
+- **性能配置。** worker / batch size / target 索引策略存 `sys_config`，由前端「系统管理 → 性能配置」维护；默认 6 / 5000 / rebuild，下一次任务生效。worker 不再设硬上限。
 
 ## 编辑约定
 

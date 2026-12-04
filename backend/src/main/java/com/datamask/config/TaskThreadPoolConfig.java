@@ -1,11 +1,9 @@
 package com.datamask.config;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
-import java.util.concurrent.Semaphore;
 import java.util.concurrent.ThreadPoolExecutor;
 
 /**
@@ -55,16 +53,5 @@ public class TaskThreadPoolConfig {
         executor.setRejectedExecutionHandler(new ThreadPoolExecutor.AbortPolicy());
         executor.initialize();
         return executor;
-    }
-
-    /**
-     * target 模式并行 worker 的全局许可。
-     * <p>多个脱敏任务同时运行时，所有任务的 worker 总数也不会超过该值，
-     * 避免把数据库连接数/CPU 打满。默认 4。</p>
-     */
-    @Bean("maskParallelSemaphore")
-    public Semaphore maskParallelSemaphore(
-            @Value("${datamask.mask.target-parallelism-max:4}") int max) {
-        return new Semaphore(Math.max(1, max), true);
     }
 }

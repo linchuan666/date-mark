@@ -42,8 +42,6 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-import java.util.concurrent.Semaphore;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -101,8 +99,8 @@ public class MaskEngine {
     private AesEncryptor aesEncryptor;
     @Resource
     private MaskEngineProperties props;
-    @Resource(name = "maskParallelSemaphore")
-    private Semaphore parallelSemaphore;
+    @Resource
+    private ConfigService configService;
 
     /** 执行脱敏任务（由线程池调用）。 */
     public void execute(String taskId) {
@@ -160,7 +158,7 @@ public class MaskEngine {
                 result.put("target", out.target);
                 parallelism = out.parallelism;
                 partitions = out.partitions;
-                result.put("indexMode", normalizeIndexMode(props.getTargetIndexMode()));
+                result.put("indexMode", resolveIndexMode());
                 result.put("droppedIndexes", out.droppedIndexes);
                 result.put("indexRebuildMs", out.indexRebuildMs);
             }
@@ -676,9 +674,12 @@ public class MaskEngine {
 
     /** 读取配置并封顶；不依赖本机 CPU 核数，避免本机 16 核而数据库只有 2 核时开太多。 */
     private int resolveParallelism() {
-        int configured = props.getTargetParallelism();
-        int max = Math.max(1, props.getTargetParallelismMax());
-        return Math.max(1, Math.min(configured, max));
+        return Math.max(1, configService.getInt(ConfigService.KEY_PARALLELISM, props.getTargetParallelism()));
+    }
+
+    private String resolveIndexMode() {
+        return normalizeIndexMode(configService.getString(
+                ConfigService.KEY_INDEX_MODE, props.getTargetIndexMode()));
     }
 
     private TargetOutcome runTargetParallel(MaskTask task, DsDatasource ds, String plainPwd,
@@ -860,7 +861,6 @@ public class MaskEngine {
                                     AtomicLong aggReadMs, AtomicLong aggMaskMs,
                                     AtomicLong aggInsertMs, AtomicLong aggCommitMs, AtomicInteger aggBatches,
                                     AtomicReference<Throwable> error, AtomicBoolean stop, int workerNo) {
-        boolean acquired = false;
         long totalReadMs = 0L;
         long totalMaskMs = 0L;
         long totalInsertMs = 0L;
@@ -869,15 +869,6 @@ public class MaskEngine {
         int batches = 0;
         long rows = 0L;
         try {
-            try {
-                acquired = parallelSemaphore.tryAcquire(60, TimeUnit.SECONDS);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new SQLException("等待并行许可被中断");
-            }
-            if (!acquired) {
-                throw new SQLException("并行 worker 已达到全局上限，等待许可超时");
-            }
             try (Connection conn = connectionFactory.connect(ds, plainPwd)) {
                 conn.setAutoCommit(true);
                 boolean first = true;
@@ -934,10 +925,6 @@ public class MaskEngine {
                     task.getId(), workerNo, lower, upper, rows, batches, e.getMessage());
             error.compareAndSet(null, e);
             stop.set(true);
-        } finally {
-            if (acquired) {
-                parallelSemaphore.release();
-            }
         }
     }
 
@@ -1541,7 +1528,8 @@ public class MaskEngine {
 
     private int resolveBatchSize(MaskTask task) {
         Integer v = task.getBatchSize();
-        return (v != null && v > 0) ? v : props.getBatchSize();
+        return (v != null && v > 0) ? v
+                : Math.max(1, configService.getInt(ConfigService.KEY_BATCH_SIZE, props.getBatchSize()));
     }
 
     private String resolveBackupMode(MaskTask task) {
@@ -1646,7 +1634,7 @@ public class MaskEngine {
             st.executeUpdate("DROP TABLE IF EXISTS " + targetTable);
             st.executeUpdate("CREATE TABLE " + targetTable + " LIKE " + sourceTable);
         }
-        String mode = normalizeIndexMode(props.getTargetIndexMode());
+        String mode = resolveIndexMode();
         if (INDEX_KEEP.equals(mode)) {
             log.info("[METRICS] type=index_plan task={} mode=keep dropped=0 rebuild=0", taskId);
             return TargetIndexPlan.empty();

@@ -167,5 +167,13 @@ export const api = {
   assignRoleMenus(id, menuIds) { return request('/api/roles/' + id + '/menus', { method: 'PUT', headers: jsonHeaders(), body: JSON.stringify(menuIds) }) },
 
   // 菜单树（角色授权）
-  getMenuTree() { return request('/api/menus/tree') }
+  getMenuTree() { return request('/api/menus/tree') },
+
+  // 性能配置
+  getPerformanceSettings() { return request('/api/settings/performance') },
+  updatePerformanceSettings(body) {
+    return request('/api/settings/performance', {
+      method: 'PUT', headers: jsonHeaders(), body: JSON.stringify(body)
+    })
+  }
 }

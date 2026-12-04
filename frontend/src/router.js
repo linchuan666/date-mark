@@ -12,7 +12,8 @@ const routes = [
   { path: '/mask-task/:id', component: () => import('./views/MaskTaskDetailView.vue') },
   { path: '/tasks', component: () => import('./views/TaskCenterView.vue') },
   { path: '/users', component: () => import('./views/UsersView.vue') },
-  { path: '/roles', component: () => import('./views/RolesView.vue') }
+  { path: '/roles', component: () => import('./views/RolesView.vue') },
+  { path: '/settings', component: () => import('./views/SettingsView.vue') }
 ]
 
 export default createRouter({
