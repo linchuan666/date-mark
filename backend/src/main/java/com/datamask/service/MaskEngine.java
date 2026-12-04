@@ -656,7 +656,7 @@ public class MaskEngine {
             } finally {
                 restoreAutoCommit(writeConn);
             }
-            indexRebuildMs = rebuildTargetIndexes(writeConn, targetTable, indexPlan.addSql, taskId);
+            indexRebuildMs = rebuildTargetIndexes(writeConn, targetTable, indexPlan.addClauses, taskId);
         } finally {
             timingEnd(taskId, "runTarget", methodStart);
         }
@@ -834,9 +834,9 @@ public class MaskEngine {
                 aggReadMs.get(), aggMaskMs.get(), aggInsertMs.get(), aggCommitMs.get(), aggBatches.get());
 
         long indexRebuildMs = 0L;
-        if (indexPlan != null && !indexPlan.addSql.isEmpty()) {
+        if (indexPlan != null && !indexPlan.addClauses.isEmpty()) {
             try (Connection conn = connectionFactory.connect(ds, plainPwd)) {
-                indexRebuildMs = rebuildTargetIndexes(conn, targetTable, indexPlan.addSql, taskId);
+                indexRebuildMs = rebuildTargetIndexes(conn, targetTable, indexPlan.addClauses, taskId);
             }
         }
 
@@ -1666,17 +1666,17 @@ public class MaskEngine {
             return TargetIndexPlan.empty();
         }
 
-        List<String> addSql = new ArrayList<>();
+        List<String> addClauses = new ArrayList<>();
         try (Statement st = conn.createStatement()) {
             for (IndexDef idx : indexes) {
                 st.executeUpdate("ALTER TABLE " + targetTable + " DROP INDEX " + quote(idx.name));
-                addSql.add("ALTER TABLE " + targetTable + " ADD " + idx.addClause());
+                addClauses.add("ADD " + idx.addClause());
             }
         }
         boolean rebuild = INDEX_REBUILD.equals(mode);
         log.info("[METRICS] type=index_plan task={} mode={} dropped={} rebuild={}",
-                taskId, mode, indexes.size(), rebuild ? addSql.size() : 0);
-        return new TargetIndexPlan(rebuild ? addSql : new ArrayList<>(), indexes.size());
+                taskId, mode, indexes.size(), rebuild ? addClauses.size() : 0);
+        return new TargetIndexPlan(rebuild ? addClauses : new ArrayList<>(), indexes.size());
     }
 
     /**
@@ -1725,20 +1725,20 @@ public class MaskEngine {
         return result;
     }
 
-    private long rebuildTargetIndexes(Connection conn, String targetTable, List<String> addSql,
+    private long rebuildTargetIndexes(Connection conn, String targetTable, List<String> addClauses,
                                       String taskId) throws SQLException {
-        if (addSql == null || addSql.isEmpty()) {
+        if (addClauses == null || addClauses.isEmpty()) {
             return 0L;
         }
         long t = System.currentTimeMillis();
+        // 合并成一条 ALTER TABLE，多索引共享一次表扫描，避免每个索引各扫一遍
+        String sql = "ALTER TABLE " + targetTable + " " + String.join(", ", addClauses);
         try (Statement st = conn.createStatement()) {
-            for (String sql : addSql) {
-                st.executeUpdate(sql);
-            }
+            st.executeUpdate(sql);
         }
         long elapsed = System.currentTimeMillis() - t;
         log.info("[METRICS] type=index_rebuild task={} indexes={} elapsed_ms={}",
-                taskId, addSql.size(), elapsed);
+                taskId, addClauses.size(), elapsed);
         return elapsed;
     }
 
@@ -1758,11 +1758,11 @@ public class MaskEngine {
     }
 
     private static final class TargetIndexPlan {
-        final List<String> addSql;
+        final List<String> addClauses;
         final int dropped;
 
-        TargetIndexPlan(List<String> addSql, int dropped) {
-            this.addSql = addSql;
+        TargetIndexPlan(List<String> addClauses, int dropped) {
+            this.addClauses = addClauses;
             this.dropped = dropped;
         }
 
