@@ -2,7 +2,7 @@ spring:
   application:
     name: datamask-backend
   profiles:
-    active: dev            # 默认走开发环境
+    active: dev,local      # local 为本机私有配置（application-local.yml，不提交）
   jackson:
     date-format: yyyy-MM-dd HH:mm:ss
     time-zone: GMT+8
@@ -58,16 +58,12 @@ jwt:
 datamask:
   crypto:
     secret: datamask-field-encrypt-secret-please-change-0123456789
-  # Canal 实时同步（部署 Canal Server 后改为 true）
-  canal:
+  # 嵌入式 binlog 实时同步（使用 MySQL 复制账号直接读取 binlog）
+  binlog:
     enabled: false
-    host: 127.0.0.1
-    port: 11111
-    destination: example
-    username: ""
+    username: cdc
     password: ""
-    batch-size: 200
-    timeout-ms: 1000
+    server-id: 1234
     retry-backoff-ms: 5000
   # 大表脱敏引擎参数（千万级表按批处理）
   mask:

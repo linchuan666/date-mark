@@ -110,16 +110,11 @@
             <artifactId>spring-boot-starter-quartz</artifactId>
         </dependency>
 
-        <!-- Canal 客户端：订阅源库 binlog，做实时增量同步（不依赖 Kafka） -->
+        <!-- 嵌入式 MySQL binlog 客户端：直接读源库 binlog，不依赖 Canal Server / Kafka -->
         <dependency>
-            <groupId>com.alibaba.otter</groupId>
-            <artifactId>canal.client</artifactId>
-            <version>1.1.8</version>
-        </dependency>
-        <dependency>
-            <groupId>com.alibaba.otter</groupId>
-            <artifactId>canal.protocol</artifactId>
-            <version>1.1.8</version>
+            <groupId>com.zendesk</groupId>
+            <artifactId>mysql-binlog-connector-java</artifactId>
+            <version>0.29.2</version>
         </dependency>
 
     </dependencies>

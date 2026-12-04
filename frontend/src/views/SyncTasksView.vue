@@ -158,8 +158,8 @@ onMounted(load)
     <div class="callout callout-info" style="margin-bottom:16px">
       <Icon name="info" :size="18" />
       <div>
-        <span class="callout-title">需要先部署 Canal Server。</span>
-        后端默认 <code>datamask.canal.enabled=false</code>；部署并在 application.yml 中开启后，运行中的同步任务才会消费 binlog。
+        <span class="callout-title">需要开启嵌入式 binlog 客户端。</span>
+        后端默认 <code>datamask.binlog.enabled=false</code>；在 <code>application-local.yml</code> 中配置 cdc 账号并开启后，运行中的同步任务才会消费 binlog。
         目标表必须与源表字段一致，且源表必须有主键；DDL 变更会自动暂停任务并记录错误。
       </div>
     </div>
@@ -258,7 +258,7 @@ onMounted(load)
               </tbody>
             </table>
           </div>
-          <span class="cell-sub">Canal 会把源表的 INSERT / UPDATE / DELETE 事件按这些规则脱敏后写入目标表。</span>
+          <span class="cell-sub">binlog 客户端会把源表的 INSERT / UPDATE / DELETE 事件按这些规则脱敏后写入目标表。</span>
         </div>
       </div>
       <div class="modal-foot">

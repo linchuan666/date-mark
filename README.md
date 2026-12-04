@@ -17,7 +17,7 @@
 | 敏感数据发现 | 内置 + 自定义正则规则；任务支持立即执行与 Quartz cron；命中结果落库；行数支持元数据估算与按需精确统计（每表 3 秒超时） |
 | 数据脱敏 | 字段级规则映射；`target`（复制到目标表）/ `inplace`（原地回写）两种模式；分批执行、进度持久化、失败续跑、全量/轻量备份 |
 | 任务调度 | Quartz JDBC JobStore，11 张 `QRTZ_*` 表；启动时恢复调度、清理孤儿触发器 |
-| 实时同步 | 基于 Canal binlog 的 INSERT / UPDATE / DELETE 增量同步，按字段规则脱敏后写入目标表；支持启停、位点记录、DDL 自动暂停 |
+| 实时同步 | 基于嵌入式 binlog 客户端的 INSERT / UPDATE / DELETE 增量同步，按字段规则脱敏后写入目标表；支持启停、位点记录、DDL 自动暂停 |
 | 认证鉴权 | JWT（access + refresh）；`@RequirePermission` 接口级 RBAC（用户 / 角色 / 菜单按钮） |
 | 多租户 | 数据带 `tenantId`，前端按当前租户过滤（后端数据级隔离仍待补齐，见已知问题） |
 | 性能配置 | 前端「系统管理 → 性能配置」可调 worker / batch size / 索引策略，存 `sys_config`，下一次任务生效 |
