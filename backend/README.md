@@ -168,7 +168,8 @@ com.datamask
   - **并行装载（`parallel-direct`）**：当 `target-parallelism > 1` 且源表为单列整型主键时，按主键范围切分为 N 个分区，每个 worker 使用独立连接 + keyset 分页，并行读取、脱敏、批量写入同一目标表。
   - 多个任务共享全局 `Semaphore`，总 worker 数不超过 `target-parallelism-max`（默认 4）；非单列/非整型主键自动回退单线程。
 - **inplace 模式**：要求源表有主键；按主键 keyset 分页，每批在同一事务内写备份表、`UPDATE` 源表、更新游标；失败可从游标续跑。
-- **配置**（`application.yml` → `datamask.mask`）：`batch-size`、`backup-mode`、`throttle-ms`、`max-retries`、`retry-backoff-ms`、`timing-log`、`target-parallelism`、`target-parallelism-max`。
+- **目标表索引**：`target-index-mode` 支持 `keep`（默认，边写边维护）/ `drop`（写入前删二级索引，不重建）/ `rebuild`（写入前删，写完统一重建）。仅处理普通 BTREE / UNIQUE 索引，FULLTEXT / SPATIAL / 函数索引保留原样。
+- **配置**（`application.yml` → `datamask.mask`）：`batch-size`、`backup-mode`、`throttle-ms`、`max-retries`、`retry-backoff-ms`、`timing-log`、`target-parallelism`、`target-parallelism-max`、`target-index-mode`。
 - **异步**：立即执行的任务由 `maskExecutor` 线程池运行；前端每秒轮询 `GET /mask-tasks/{id}` 更新进度。
 - **结果**：`mask_task.result` 存 JSON，包含 `samples`（字段级脱敏前后样例）、`totalRows`、`elapsedMs`、`backup` 等。
 

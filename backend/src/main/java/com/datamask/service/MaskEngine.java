@@ -29,6 +29,7 @@ import java.sql.Types;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -84,6 +85,9 @@ public class MaskEngine {
     private static final String BACKUP_LIGHT = "light";
     private static final String BACKUP_NONE = "none";
     private static final String PROGRESS_TABLE = "__mask_progress";
+    private static final String INDEX_KEEP = "keep";
+    private static final String INDEX_DROP = "drop";
+    private static final String INDEX_REBUILD = "rebuild";
 
     @Resource
     private MaskTaskMapper maskTaskMapper;
@@ -156,6 +160,9 @@ public class MaskEngine {
                 result.put("target", out.target);
                 parallelism = out.parallelism;
                 partitions = out.partitions;
+                result.put("indexMode", normalizeIndexMode(props.getTargetIndexMode()));
+                result.put("droppedIndexes", out.droppedIndexes);
+                result.put("indexRebuildMs", out.indexRebuildMs);
             }
 
             long elapsed = System.currentTimeMillis() - startedAt;
@@ -521,6 +528,8 @@ public class MaskEngine {
         List<Map<String, Object>> samples;
         long methodStart = System.currentTimeMillis();
         timingStart(taskId, "runTarget");
+        TargetIndexPlan indexPlan = TargetIndexPlan.empty();
+        long indexRebuildMs = 0L;
 
         // 读连接只用于流式查询，写连接用于目标表，避免 MySQL 流式结果集被同连接其它语句打断
         try (Connection readConn = connectionFactory.connect(ds, plainPwd);
@@ -529,7 +538,7 @@ public class MaskEngine {
             guardTargetNotSource(readConn, task);
             long estimate = estimateRows(readConn, task.getSourceTable());
             ensureTargetDatabase(writeConn, task.getTargetDb());
-            ensureTargetTable(writeConn, targetTable, sourceTable);
+            indexPlan = ensureTargetTable(writeConn, targetTable, sourceTable, taskId);
             updateTaskProgress(taskId, 0L, estimate, 0);
             timingEnd(taskId, "准备目标表", t0);
 
@@ -647,6 +656,7 @@ public class MaskEngine {
             } finally {
                 restoreAutoCommit(writeConn);
             }
+            indexRebuildMs = rebuildTargetIndexes(writeConn, targetTable, indexPlan.addSql, taskId);
         } finally {
             timingEnd(taskId, "runTarget", methodStart);
         }
@@ -655,6 +665,8 @@ public class MaskEngine {
         out.processedRows = processed;
         out.samples = samples;
         out.target = targetTable;
+        out.droppedIndexes = indexPlan.dropped;
+        out.indexRebuildMs = indexRebuildMs;
         return out;
     }
 
@@ -684,6 +696,7 @@ public class MaskEngine {
         long max;
         int partitions;
         long[] bounds;
+        TargetIndexPlan indexPlan;
         Map<String, MaskRule> colRule = toColRule(rules, ruleMap);
 
         try (Connection setup = connectionFactory.connect(ds, plainPwd)) {
@@ -721,7 +734,7 @@ public class MaskEngine {
             guardTargetNotSource(setup, task);
             estimate = estimateRows(setup, task.getSourceTable());
             ensureTargetDatabase(setup, task.getTargetDb());
-            ensureTargetTable(setup, targetTable, sourceTable);
+            indexPlan = ensureTargetTable(setup, targetTable, sourceTable, taskId);
             updateTaskProgress(taskId, 0L, estimate, 0);
             samples = collectSamples(setup, sourceTable, rules, ruleMap);
 
@@ -820,12 +833,21 @@ public class MaskEngine {
                 taskId, parallelism, finalPartitions, batchSize, processedRows, elapsedMs, rowsPerSec,
                 aggReadMs.get(), aggMaskMs.get(), aggInsertMs.get(), aggCommitMs.get(), aggBatches.get());
 
+        long indexRebuildMs = 0L;
+        if (indexPlan != null && !indexPlan.addSql.isEmpty()) {
+            try (Connection conn = connectionFactory.connect(ds, plainPwd)) {
+                indexRebuildMs = rebuildTargetIndexes(conn, targetTable, indexPlan.addSql, taskId);
+            }
+        }
+
         TargetOutcome out = new TargetOutcome();
         out.processedRows = processedRows;
         out.samples = samples;
         out.target = targetTable;
         out.parallelism = finalPartitions;
         out.partitions = finalPartitions;
+        out.droppedIndexes = indexPlan == null ? 0 : indexPlan.dropped;
+        out.indexRebuildMs = indexRebuildMs;
         timingEnd(taskId, "runTargetParallel", methodStart);
         return out;
     }
@@ -1618,11 +1640,175 @@ public class MaskEngine {
         }
     }
 
-    private void ensureTargetTable(Connection conn, String targetTable, String sourceTable) throws SQLException {
+    private TargetIndexPlan ensureTargetTable(Connection conn, String targetTable, String sourceTable,
+                                              String taskId) throws SQLException {
         try (Statement st = conn.createStatement()) {
             st.executeUpdate("DROP TABLE IF EXISTS " + targetTable);
             st.executeUpdate("CREATE TABLE " + targetTable + " LIKE " + sourceTable);
         }
+        String mode = normalizeIndexMode(props.getTargetIndexMode());
+        if (INDEX_KEEP.equals(mode)) {
+            log.info("[METRICS] type=index_plan task={} mode=keep dropped=0 rebuild=0", taskId);
+            return TargetIndexPlan.empty();
+        }
+
+        List<IndexDef> indexes;
+        try {
+            indexes = readRebuildableIndexes(conn, sourceTable);
+        } catch (SQLException e) {
+            log.warn("[METRICS] type=index_plan task={} mode={} error=read_index_failed message={}",
+                    taskId, mode, e.getMessage());
+            return TargetIndexPlan.empty();
+        }
+        if (indexes.isEmpty()) {
+            log.info("[METRICS] type=index_plan task={} mode={} dropped=0 rebuild=0 note=no_secondary_btree_indexes",
+                    taskId, mode);
+            return TargetIndexPlan.empty();
+        }
+
+        List<String> addSql = new ArrayList<>();
+        try (Statement st = conn.createStatement()) {
+            for (IndexDef idx : indexes) {
+                st.executeUpdate("ALTER TABLE " + targetTable + " DROP INDEX " + quote(idx.name));
+                addSql.add("ALTER TABLE " + targetTable + " ADD " + idx.addClause());
+            }
+        }
+        boolean rebuild = INDEX_REBUILD.equals(mode);
+        log.info("[METRICS] type=index_plan task={} mode={} dropped={} rebuild={}",
+                taskId, mode, indexes.size(), rebuild ? addSql.size() : 0);
+        return new TargetIndexPlan(rebuild ? addSql : new ArrayList<>(), indexes.size());
+    }
+
+    /**
+     * 读取源表上可安全重建的二级索引：普通 BTREE / UNIQUE。
+     * FULLTEXT / SPATIAL / HASH / 函数索引会跳过（保留在目标表上，不参与优化）。
+     */
+    private List<IndexDef> readRebuildableIndexes(Connection conn, String table) throws SQLException {
+        Map<String, IndexDef> defs = new LinkedHashMap<>();
+        Map<String, List<IndexPart>> parts = new LinkedHashMap<>();
+        try (Statement st = conn.createStatement();
+             ResultSet rs = st.executeQuery("SHOW INDEX FROM " + table)) {
+            while (rs.next()) {
+                String name = rs.getString("Key_name");
+                if (name == null || "PRIMARY".equalsIgnoreCase(name)) {
+                    continue;
+                }
+                String type = rs.getString("Index_type");
+                if (!"BTREE".equalsIgnoreCase(type)) {
+                    continue;
+                }
+                String column = rs.getString("Column_name");
+                if (column == null || column.isEmpty()) {
+                    continue;
+                }
+                IndexPart p = new IndexPart();
+                p.seq = rs.getInt("Seq_in_index");
+                p.column = column;
+                String sub = rs.getString("Sub_part");
+                p.subPart = (sub == null || sub.isEmpty()) ? null : Integer.valueOf(sub);
+                p.desc = "D".equalsIgnoreCase(rs.getString("Collation"));
+                parts.computeIfAbsent(name, k -> new ArrayList<>()).add(p);
+                defs.putIfAbsent(name, new IndexDef(name, rs.getInt("Non_unique") == 0));
+            }
+        }
+        List<IndexDef> result = new ArrayList<>();
+        for (Map.Entry<String, List<IndexPart>> e : parts.entrySet()) {
+            IndexDef def = defs.get(e.getKey());
+            if (def == null) {
+                continue;
+            }
+            List<IndexPart> ps = e.getValue();
+            ps.sort(Comparator.comparingInt(p -> p.seq));
+            def.parts = ps;
+            result.add(def);
+        }
+        return result;
+    }
+
+    private long rebuildTargetIndexes(Connection conn, String targetTable, List<String> addSql,
+                                      String taskId) throws SQLException {
+        if (addSql == null || addSql.isEmpty()) {
+            return 0L;
+        }
+        long t = System.currentTimeMillis();
+        try (Statement st = conn.createStatement()) {
+            for (String sql : addSql) {
+                st.executeUpdate(sql);
+            }
+        }
+        long elapsed = System.currentTimeMillis() - t;
+        log.info("[METRICS] type=index_rebuild task={} indexes={} elapsed_ms={}",
+                taskId, addSql.size(), elapsed);
+        return elapsed;
+    }
+
+    private String normalizeIndexMode(String mode) {
+        if (mode == null) {
+            return INDEX_KEEP;
+        }
+        String m = mode.trim().toLowerCase();
+        if (INDEX_DROP.equals(m) || INDEX_REBUILD.equals(m)) {
+            return m;
+        }
+        return INDEX_KEEP;
+    }
+
+    private static String quoteStatic(String identifier) {
+        return "`" + identifier.replace("`", "") + "`";
+    }
+
+    private static final class TargetIndexPlan {
+        final List<String> addSql;
+        final int dropped;
+
+        TargetIndexPlan(List<String> addSql, int dropped) {
+            this.addSql = addSql;
+            this.dropped = dropped;
+        }
+
+        static TargetIndexPlan empty() {
+            return new TargetIndexPlan(new ArrayList<>(), 0);
+        }
+    }
+
+    private static final class IndexDef {
+        final String name;
+        final boolean unique;
+        List<IndexPart> parts = new ArrayList<>();
+
+        IndexDef(String name, boolean unique) {
+            this.name = name;
+            this.unique = unique;
+        }
+
+        String addClause() {
+            StringBuilder sb = new StringBuilder();
+            if (unique) {
+                sb.append("UNIQUE ");
+            }
+            sb.append("INDEX ").append(quoteStatic(name)).append(" (");
+            for (int i = 0; i < parts.size(); i++) {
+                if (i > 0) {
+                    sb.append(", ");
+                }
+                IndexPart p = parts.get(i);
+                sb.append(quoteStatic(p.column));
+                if (p.subPart != null) {
+                    sb.append("(").append(p.subPart).append(")");
+                }
+                if (p.desc) {
+                    sb.append(" DESC");
+                }
+            }
+            return sb.append(")").toString();
+        }
+    }
+
+    private static final class IndexPart {
+        int seq;
+        String column;
+        Integer subPart;
+        boolean desc;
     }
 
     private String buildInsertSql(String targetTable, List<String> cols) {
@@ -1769,5 +1955,7 @@ public class MaskEngine {
         String target;
         int parallelism = 1;
         int partitions = 1;
+        int droppedIndexes;
+        long indexRebuildMs;
     }
 }

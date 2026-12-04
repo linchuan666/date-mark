@@ -68,3 +68,17 @@ grep -o '\[METRICS\].*' "$LOG" \
   | tr -d '\r' \
   | grep 'type=target_worker_error' \
   | filter_task || true
+
+echo ""
+echo "===== index_plan ====="
+grep -o '\[METRICS\].*' "$LOG" \
+  | tr -d '\r' \
+  | grep 'type=index_plan' \
+  | filter_task || true
+
+echo ""
+echo "===== index_rebuild ====="
+grep -o '\[METRICS\].*' "$LOG" \
+  | tr -d '\r' \
+  | grep 'type=index_rebuild' \
+  | filter_task || true

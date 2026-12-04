@@ -56,6 +56,9 @@ async function trigger() {
         <div class="kv-item"><div class="kv-k">实际处理行数</div><div class="kv-v">{{ t.processedRows != null ? Number(t.processedRows).toLocaleString() : '—' }} 行</div></div>
         <div v-if="resultInfo && resultInfo.parallelism" class="kv-item"><div class="kv-k">并发</div><div class="kv-v">{{ resultInfo.parallelism }} 个 worker</div></div>
         <div v-if="resultInfo && resultInfo.rowsPerSec" class="kv-item"><div class="kv-k">吞吐</div><div class="kv-v">{{ Number(resultInfo.rowsPerSec).toLocaleString() }} 行/秒</div></div>
+        <div v-if="resultInfo && resultInfo.indexMode" class="kv-item"><div class="kv-k">索引策略</div><div class="kv-v">{{ resultInfo.indexMode }}</div></div>
+        <div v-if="resultInfo && resultInfo.droppedIndexes" class="kv-item"><div class="kv-k">删除二级索引</div><div class="kv-v">{{ resultInfo.droppedIndexes }} 个</div></div>
+        <div v-if="resultInfo && resultInfo.indexRebuildMs" class="kv-item"><div class="kv-k">索引重建耗时</div><div class="kv-v">{{ durationText(resultInfo.indexRebuildMs) }}</div></div>
         <div class="kv-item">
           <div class="kv-k">当前进度</div>
           <div class="kv-v">

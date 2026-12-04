@@ -50,4 +50,15 @@ public class MaskEngineProperties {
      * <p>2 核 2G 的数据库建议保持默认 4，不要调高。</p>
      */
     private int targetParallelismMax = 4;
+
+    /**
+     * target 模式目标表索引策略：
+     * <ul>
+     *   <li>{@code keep}：保留源表索引，边写入边维护（默认）；</li>
+     *   <li>{@code drop}：写入前删除二级索引，写完后不重建（目标表只保留主键）；</li>
+     *   <li>{@code rebuild}：写入前删除二级索引，写完后统一重建。</li>
+     * </ul>
+     * 只处理普通 BTREE / UNIQUE 索引；FULLTEXT / SPATIAL / 函数索引会保留原样。
+     */
+    private String targetIndexMode = "keep";
 }

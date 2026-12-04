@@ -60,14 +60,15 @@ datamask:
     secret: datamask-field-encrypt-secret-please-change-0123456789
   # 大表脱敏引擎参数（千万级表按批处理）
   mask:
-    batch-size: 2000          # 每批读取/更新行数
+    batch-size: 5000         # 每批读取/更新行数
     backup-mode: light        # 原地脱敏默认备份：full（整行）/ light（主键+脱敏列）/ none
     throttle-ms: 0            # 批间休眠，降低锁竞争/主从延迟
     max-retries: 3            # 死锁/锁等待超时重试次数
     retry-backoff-ms: 500     # 重试退避基数（毫秒）
     timing-log: true          # 调试：打印方法/批次耗时日志（生产建议 false）
-    target-parallelism: 4     # target 模式并行 worker 数：1=单线程；2-4 需实测
-    target-parallelism-max: 4 # 全局并发硬上限（2C2G 数据库不要调高）
+    target-parallelism: 4    # target 模式并行 worker 数：1=单线程；2-4 需实测
+    target-parallelism-max: 6  # 全局并发硬上限（2C2G 数据库不要调高）
+    target-index-mode: keep   # target 目标表索引：keep / drop / rebuild
 
 # 日志：控制台 + 文件（便于压测时用 [METRICS] 行做量化统计）
 logging:
