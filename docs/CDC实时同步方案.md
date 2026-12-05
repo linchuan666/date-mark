@@ -56,19 +56,36 @@ GRANT REPLICATION SLAVE, REPLICATION CLIENT ON *.* TO 'cdc'@'%';
 FLUSH PRIVILEGES;
 ```
 
-后端配置：
+后端配置（生产推荐 Canal）：
 
 ```yaml
 datamask:
+  cdc:
+    provider: canal          # canal | embedded
+  canal:
+    enabled: true
+    host: 127.0.0.1          # Canal Server 地址
+    port: 11111
+    destination: example
+    username: ""
+    password: ""
+```
+
+开发/单机 fallback 可以切换：
+
+```yaml
+datamask:
+  cdc:
+    provider: embedded
   binlog:
     enabled: true
     username: cdc
     password: 你的密码
     server-id: 1234
-    retry-backoff-ms: 5000
 ```
 
-> `server-id` 用于复制连接，同一 MySQL 的多个客户端不能重复；程序会按数据源 ID 自动加偏移。
+> Canal Server 可以部署在本机，也可以部署在独立 Linux 服务器；生产建议独立 2C4G。
+> 本机 Canal 部署步骤见 `docs/本机Canal运行指南.md`。
 
 ---
 

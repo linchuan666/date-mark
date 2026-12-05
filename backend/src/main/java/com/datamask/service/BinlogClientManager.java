@@ -21,6 +21,7 @@ import com.github.shyiko.mysql.binlog.event.WriteRowsEventData;
 import jakarta.annotation.PreDestroy;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
@@ -44,7 +45,8 @@ import java.util.regex.Pattern;
  */
 @Slf4j
 @Component
-public class BinlogClientManager {
+@ConditionalOnProperty(name = "datamask.cdc.provider", havingValue = "embedded", matchIfMissing = true)
+public class BinlogClientManager implements CdcManager {
 
     private static final Pattern DDL_TABLE = Pattern.compile(
             "(?is)^\\s*(?:ALTER|CREATE|DROP|TRUNCATE)\\s+TABLE\\s+"
@@ -83,6 +85,7 @@ public class BinlogClientManager {
         runners.clear();
     }
 
+    @Override
     public synchronized void reload() {
         if (!props.isEnabled()) {
             log.info("binlog 实时同步未启用（datamask.binlog.enabled=false）");

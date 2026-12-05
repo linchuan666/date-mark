@@ -11,7 +11,7 @@ import com.datamask.dto.SyncTaskDTO;
 import com.datamask.exception.BusinessException;
 import com.datamask.mapper.MaskTaskMapper;
 import com.datamask.mapper.SyncTaskMapper;
-import com.datamask.service.BinlogClientManager;
+import com.datamask.service.CdcManager;
 import com.datamask.service.SyncTaskService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -40,7 +40,7 @@ public class SyncTaskServiceImpl implements SyncTaskService {
     @Resource
     private MaskTaskMapper maskTaskMapper;
     @Resource
-    private BinlogClientManager binlogClientManager;
+    private CdcManager cdcManager;
     @Resource
     private JdbcTemplate jdbcTemplate;
 
@@ -109,7 +109,7 @@ public class SyncTaskServiceImpl implements SyncTaskService {
         if ("running".equals(t.getStatus())) {
             t.setStatus("paused");
             syncTaskMapper.updateById(t);
-            binlogClientManager.reload();
+            cdcManager.reload();
         }
         jdbcTemplate.update("DELETE FROM sync_checkpoint WHERE task_id = ?", id);
         syncTaskMapper.deleteById(id);
@@ -126,7 +126,7 @@ public class SyncTaskServiceImpl implements SyncTaskService {
         t.setUpdateBy(SecurityUtil.getUsername());
         t.setUpdateDate(now());
         syncTaskMapper.updateById(t);
-        binlogClientManager.reload();
+        cdcManager.reload();
         return toVO(t);
     }
 
@@ -137,7 +137,7 @@ public class SyncTaskServiceImpl implements SyncTaskService {
         t.setUpdateBy(SecurityUtil.getUsername());
         t.setUpdateDate(now());
         syncTaskMapper.updateById(t);
-        binlogClientManager.reload();
+        cdcManager.reload();
         return toVO(t);
     }
 

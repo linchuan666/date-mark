@@ -58,7 +58,21 @@ jwt:
 datamask:
   crypto:
     secret: datamask-field-encrypt-secret-please-change-0123456789
-  # 嵌入式 binlog 实时同步（使用 MySQL 复制账号直接读取 binlog）
+  # CDC provider：embedded（嵌入式 binlog，开发 fallback）/ canal（生产推荐）
+  cdc:
+    provider: embedded
+  # Canal 客户端（provider=canal 时启用）
+  canal:
+    enabled: false
+    host: 127.0.0.1
+    port: 11111
+    destination: example
+    username: ""
+    password: ""
+    batch-size: 200
+    timeout-ms: 1000
+    retry-backoff-ms: 5000
+  # 嵌入式 binlog（provider=embedded 时启用）
   binlog:
     enabled: false
     username: cdc

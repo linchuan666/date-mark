@@ -62,7 +62,7 @@ npm run build     # 生产构建到 dist/
 - **调度**：Quartz JDBC JobStore（`QRTZ_*` 表），`config/QuartzTaskScheduler` 注册 cron、启动恢复、清理孤儿触发器；`job/DiscoveryJob`、`job/MaskJob`。
 - **脱敏引擎**：`service/MaskEngine`，支持 `target` / `inplace`、keyset 分页、分批事务、断点续跑、死锁重试、`full/light/none` 备份，以及 target 并行 worker 与 `keep/drop/rebuild` 索引策略；运行期参数来自 `sys_config`（`ConfigService`），`datamask.mask.*` 仅作兜底默认值。
 - **元数据**：`service/MetadataReader` + `service/JdbcConnectionFactory`，缓存到 `ds_table` / `ds_column`。数据源密码用 `common/util/AesEncryptor`（AES-GCM）加密。
-- **实时同步**：`service/BinlogClientManager` 用嵌入式 `mysql-binlog-connector-java` 直接读取源库 binlog，`service/SyncApplier` 按主键幂等写入目标表；`sync_task` / `sync_checkpoint` 存任务与位点；默认 `datamask.binlog.enabled=false`。
+- **实时同步**：`datamask.cdc.provider=canal|embedded` 选择 CDC provider。生产推荐 `canal`（`service/CanalClientManager`，Canal TCP），开发可用 `embedded`（`service/BinlogClientManager`，直接读 binlog）。`service/SyncApplier` 按主键幂等写入目标表；`sync_task` / `sync_checkpoint` 存任务与位点；同步任务必须选择成功的 target 全量脱敏任务作为基线。
 - 实体里 `desc`、`database` 是 MySQL 保留字：`desc` 字段改名为 `description` 并用 `@JsonProperty("desc")` 保持前端键名；`database` 列名用 `db_name`。
 - 历史残留 `executor/`、`resources/mapper/*.xml`、`backend/datamask-backend/` 已删除，不要再引用。
 
