@@ -240,6 +240,8 @@ public class MaskTaskServiceImpl implements MaskTaskService {
         vo.setElapsedMs(t.getElapsedMs());
         vo.setResult(t.getResult());
         vo.setError(t.getError());
+        vo.setBinlogFile(t.getBinlogFile());
+        vo.setBinlogPos(t.getBinlogPos());
         return vo;
     }
 

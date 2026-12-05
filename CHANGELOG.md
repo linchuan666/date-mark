@@ -13,6 +13,7 @@
 - 移除 worker 硬上限；不同 MySQL 规格可按实际能力配置。
 - 新增实时同步（CDC）：嵌入式 binlog 客户端直接读取源库 binlog，按字符脱敏规则把 INSERT/UPDATE/DELETE 实时应用到目标表；新增 `sync_task` / `sync_checkpoint`、启停接口与前端「运维中心 → 实时同步」页面；DDL 自动暂停。
 - 新增 `scripts/cdc_user.sql` 复制账号脚本；实时同步不依赖 Canal Server / Kafka。
+- 实时同步改为选择一条已成功的 target 全量脱敏任务作为基线：`mask_task` 在全量开始前记录 binlog 位点，CDC 从该位点消费；前端同步任务第一步改为选择脱敏任务。
 - 发现任务详情新增「精确统计」：异步对任务选中的表执行 `COUNT(*)`，每表最多等待 3 秒；超时或非 MySQL / StarRocks / Oracle 数据源自动回退为元数据估算值。
 - 「扫描行数」标签更正为「估算行数」，并新增「精确行数 / 统计行数（含估算）」展示。
 - 脱敏任务详情与列表新增「实际处理行数」（`processed_rows`）展示。

@@ -18,6 +18,9 @@ public class SyncTaskVO {
     private String sourceTable;
     private String targetDb;
     private String targetTable;
+    private String maskTaskId;
+    private String baselineBinlogFile;
+    private Long baselineBinlogPos;
     private List<MaskFieldRule> fieldRules;
     private String status;
     private String binlogFile;

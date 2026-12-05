@@ -33,4 +33,6 @@ public class MaskTaskVO {
     private Long elapsedMs;
     private String result;
     private String error;
+    private String binlogFile;
+    private Long binlogPos;
 }

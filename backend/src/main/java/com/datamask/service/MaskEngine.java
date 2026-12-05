@@ -2,6 +2,7 @@ package com.datamask.service;
 
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.datamask.common.util.AesEncryptor;
+import com.datamask.config.BinlogProperties;
 import com.datamask.config.MaskEngineProperties;
 import com.datamask.domain.po.DsDatasource;
 import com.datamask.domain.po.MaskRule;
@@ -20,6 +21,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
+import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
@@ -101,6 +103,8 @@ public class MaskEngine {
     private MaskEngineProperties props;
     @Resource
     private ConfigService configService;
+    @Resource
+    private BinlogProperties binlogProps;
 
     /** 单值脱敏入口，供实时同步等复用。 */
     public Object maskValue(MaskRule rule, Object value) {
@@ -144,6 +148,9 @@ public class MaskEngine {
             }
 
             String plainPwd = aesEncryptor.decrypt(ds.getPassword());
+            if (MODE_TARGET.equals(mode)) {
+                captureBaseline(task, ds);
+            }
             Map<String, Object> result = new LinkedHashMap<>();
             List<Map<String, Object>> samples;
             long processed;
@@ -197,6 +204,38 @@ public class MaskEngine {
             long elapsed = System.currentTimeMillis() - startedAt;
             log.error("脱敏任务 [{}] 执行失败（已耗时 {} ms）：{}", taskId, elapsed, e.getMessage(), e);
             fail(task, e.getMessage(), elapsed);
+        }
+    }
+
+    /**
+     * 记录 target 全量开始前的 binlog 位点，作为实时同步的基线。
+     * 使用独立的 cdc 复制账号执行 SHOW MASTER STATUS，不依赖数据源业务账号。
+     */
+    private void captureBaseline(MaskTask task, DsDatasource ds) {
+        if (ds.getHost() == null || ds.getPort() == null) {
+            log.warn("记录基线位点失败 task={}：数据源缺少 host/port", task.getId());
+            return;
+        }
+        if (binlogProps.getUsername() == null || binlogProps.getUsername().isBlank()) {
+            log.warn("记录基线位点失败 task={}：未配置 datamask.binlog.username", task.getId());
+            return;
+        }
+        String url = "jdbc:mysql://" + ds.getHost() + ":" + ds.getPort()
+                + "/?useUnicode=true&characterEncoding=utf8&useSSL=false"
+                + "&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true";
+        try (Connection conn = DriverManager.getConnection(url,
+                binlogProps.getUsername(), binlogProps.getPassword());
+             Statement st = conn.createStatement();
+             ResultSet rs = st.executeQuery("SHOW MASTER STATUS")) {
+            if (rs.next()) {
+                task.setBinlogFile(rs.getString(1));
+                task.setBinlogPos(rs.getLong(2));
+                maskTaskMapper.updateById(task);
+                log.info("[METRICS] type=baseline task={} binlog={}:{}",
+                        task.getId(), task.getBinlogFile(), task.getBinlogPos());
+            }
+        } catch (Exception e) {
+            log.warn("记录全量基线位点失败 task={}：{}", task.getId(), e.getMessage());
         }
     }
 

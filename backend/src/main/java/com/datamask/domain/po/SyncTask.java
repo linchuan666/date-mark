@@ -31,6 +31,15 @@ public class SyncTask {
     /** 目标表名 */
     private String targetTable;
 
+    /** 基线脱敏任务 ID（target 模式全量任务） */
+    private String maskTaskId;
+
+    /** 基线 binlog 文件（全量开始前记录） */
+    private String baselineBinlogFile;
+
+    /** 基线 binlog 位置（全量开始前记录） */
+    private Long baselineBinlogPos;
+
     /** 字段规则 JSON：[{column,columnType,sensitiveType,ruleId}] */
     private String fieldRules;
 

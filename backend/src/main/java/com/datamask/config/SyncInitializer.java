@@ -20,6 +20,7 @@ public class SyncInitializer implements CommandLineRunner {
     public void run(String... args) {
         try {
             createTables();
+            ensureColumns();
             ensureMenu();
         } catch (Exception e) {
             log.warn("初始化实时同步表/菜单失败（不影响启动）：{}", e.getMessage());
@@ -35,6 +36,9 @@ public class SyncInitializer implements CommandLineRunner {
                 + "source_table VARCHAR(128) NOT NULL COMMENT '源表',"
                 + "target_db VARCHAR(128) DEFAULT NULL COMMENT '目标库',"
                 + "target_table VARCHAR(128) NOT NULL COMMENT '目标表',"
+                + "mask_task_id VARCHAR(64) DEFAULT NULL COMMENT '基线脱敏任务ID',"
+                + "baseline_binlog_file VARCHAR(255) DEFAULT NULL COMMENT '基线binlog文件',"
+                + "baseline_binlog_pos BIGINT DEFAULT NULL COMMENT '基线binlog位置',"
                 + "field_rules TEXT COMMENT '字段规则 JSON',"
                 + "status VARCHAR(16) DEFAULT 'paused' COMMENT 'paused/running/failed',"
                 + "binlog_file VARCHAR(255) DEFAULT NULL COMMENT 'binlog 文件',"
@@ -54,6 +58,29 @@ public class SyncInitializer implements CommandLineRunner {
                 + "update_time DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',"
                 + "PRIMARY KEY (task_id)"
                 + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='同步位点'");
+    }
+
+    /** 兼容已经建好的 mask_task / sync_task 表。 */
+    private void ensureColumns() {
+        addColumnIfMissing("mask_task", "binlog_file", "VARCHAR(255) DEFAULT NULL");
+        addColumnIfMissing("mask_task", "binlog_pos", "BIGINT DEFAULT NULL");
+        addColumnIfMissing("sync_task", "mask_task_id", "VARCHAR(64) DEFAULT NULL");
+        addColumnIfMissing("sync_task", "baseline_binlog_file", "VARCHAR(255) DEFAULT NULL");
+        addColumnIfMissing("sync_task", "baseline_binlog_pos", "BIGINT DEFAULT NULL");
+    }
+
+    private void addColumnIfMissing(String table, String column, String ddl) {
+        try {
+            Integer count = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM information_schema.COLUMNS "
+                            + "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?",
+                    Integer.class, table, column);
+            if (count == null || count == 0) {
+                jdbcTemplate.execute("ALTER TABLE `" + table + "` ADD COLUMN `" + column + "` " + ddl);
+            }
+        } catch (Exception e) {
+            log.warn("补充列 {}.{} 失败：{}", table, column, e.getMessage());
+        }
     }
 
     private void ensureMenu() {

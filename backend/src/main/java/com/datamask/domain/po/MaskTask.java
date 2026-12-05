@@ -77,4 +77,10 @@ public class MaskTask extends BaseEntity {
 
     /** 本次执行耗时（毫秒） */
     private Long elapsedMs;
+
+    /** 全量开始时记录的 binlog 文件（target 模式，供实时同步基线使用） */
+    private String binlogFile;
+
+    /** 全量开始时记录的 binlog 位置 */
+    private Long binlogPos;
 }

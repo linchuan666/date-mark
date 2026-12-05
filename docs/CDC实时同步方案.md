@@ -8,10 +8,18 @@
 ## 1. 架构
 
 ```text
+全量基线：
+  mask_task（target 模式）开始前记录 SHOW MASTER STATUS
+  → mask_task.binlog_file / binlog_pos
+
+增量同步：
+  同步任务选择该 mask_task
+  → 复用源表 / 目标表 / 字段规则 / 基线位点
+
 源 MySQL（binlog ROW/FULL）
   │
   ▼
-BinlogClientManager（每个数据源一个连接）
+BinlogClientManager（每个数据源一个连接，从基线位点开始）
   │  行变更事件：INSERT / UPDATE / DELETE
   ▼
 SyncApplier
@@ -73,6 +81,8 @@ datamask:
 | id | UUID |
 | tenant_id | 租户 |
 | name | 任务名称 |
+| mask_task_id | 基线全量脱敏任务 ID |
+| baseline_binlog_file / baseline_binlog_pos | 全量开始前的 binlog 位点 |
 | source_id | 数据源 ID |
 | source_table | 源表 |
 | target_db | 目标库；空=源库 |
@@ -109,13 +119,17 @@ datamask:
 
 ## 5. 位点与恢复
 
+正确顺序：
+
 ```text
-应用目标事务 → 提交 → 更新 sync_checkpoint
+记录 P0（全量开始前） → 跑全量 target 脱敏 → 从 P0 开始 CDC
 ```
 
-- 成功提交后更新位点；崩溃后重放；
-- 写入全部按主键幂等；
-- 首版从当前 binlog 位置开始消费；首次全量同步需要先跑一次 target 模式，再从记录的位置开始；
+- 不能从“全量结束时间”之后开始，否则全量期间的变更会丢失；
+- 从 P0 重放全量期间的变更，按主键幂等修正目标表；
+- `mask_task` 在 target 模式开始执行前记录 `binlog_file` / `binlog_pos`；
+- 同步任务创建时从选中的 `mask_task` 复制基线位点；
+- `sync_checkpoint` 记录已应用的位点，崩溃后重放；
 - 目前使用 file + position；GTID 字段已预留。
 
 ---
@@ -137,9 +151,12 @@ datamask:
 1. 源库创建 `cdc` 账号；
 2. 后端 `datamask.binlog.enabled=true`，填入账号密码；
 3. 重启后端，重新登录；
-4. 「运维中心 → 实时同步」创建任务；
-5. 启动任务；
-6. 对源表执行 INSERT / UPDATE / DELETE，目标表按规则同步。
+4. 先执行一条 **target 模式的全量脱敏任务**（失败、inplace、未记录位点的任务不能作为基线）；
+5. 「运维中心 → 实时同步」选择这条全量任务作为基线；
+6. 启动同步任务；
+7. 对源表执行 INSERT / UPDATE / DELETE，目标表按规则同步。
+
+> 老的全量任务如果没有 `binlog_file/binlog_pos`，需要重新执行一次；全量开始时后端会自动记录基线位点。
 
 ---
 

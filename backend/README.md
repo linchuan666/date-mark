@@ -192,7 +192,7 @@ com.datamask
 - **目标表索引**：`target-index-mode` 支持 `keep`（默认，边写边维护）/ `drop`（写入前删二级索引，不重建）/ `rebuild`（写入前删，写完统一重建）。仅处理普通 BTREE / UNIQUE 索引，FULLTEXT / SPATIAL / 函数索引保留原样。
 - **配置**（`application.yml` → `datamask.mask` 为兜底默认值）：`batch-size`、`backup-mode`、`throttle-ms`、`max-retries`、`retry-backoff-ms`、`timing-log`、`target-parallelism`、`target-index-mode`。运行期以后端 `sys_config` 表中的性能配置为准，可在前端「系统管理 → 性能配置」修改。
 - **异步**：立即执行的任务由 `maskExecutor` 线程池运行；前端每秒轮询 `GET /mask-tasks/{id}` 更新进度。
-- **实时同步**：`BinlogClientManager` 使用嵌入式 `mysql-binlog-connector-java` 直接读取源库 binlog（每个数据源一个连接），`SyncApplier` 按主键 upsert/delete 目标表并更新 `sync_checkpoint`。方案见 `docs/CDC实时同步方案.md`。默认 `datamask.binlog.enabled=false`。
+- **实时同步**：`BinlogClientManager` 使用嵌入式 `mysql-binlog-connector-java` 直接读取源库 binlog（每个数据源一个连接），`SyncApplier` 按主键 upsert/delete 目标表并更新 `sync_checkpoint`。同步任务必须选择一条已成功的 target 全量脱敏任务作为基线，从该任务**开始前**记录的 binlog 位点消费。方案见 `docs/CDC实时同步方案.md`。默认 `datamask.binlog.enabled=false`。
 - **结果**：`mask_task.result` 存 JSON，包含 `samples`（字段级脱敏前后样例）、`totalRows`、`elapsedMs`、`backup` 等。
 
 ### 发现任务

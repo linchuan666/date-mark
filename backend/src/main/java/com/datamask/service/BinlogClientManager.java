@@ -35,6 +35,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 嵌入式 binlog 客户端：每个源数据源一个连接，按 schema.table 分发到运行中的 sync_task。
@@ -43,6 +45,15 @@ import java.util.concurrent.ConcurrentHashMap;
 @Slf4j
 @Component
 public class BinlogClientManager {
+
+    private static final Pattern DDL_TABLE = Pattern.compile(
+            "(?is)^\\s*(?:ALTER|CREATE|DROP|TRUNCATE)\\s+TABLE\\s+"
+                    + "(?:IF\\s+(?:NOT\\s+)?EXISTS\\s+)?([`A-Za-z0-9_.]+)");
+    private static final Pattern DDL_INDEX = Pattern.compile(
+            "(?is)^\\s*(?:CREATE\\s+(?:UNIQUE\\s+)?INDEX[\\s\\S]*?\\s+ON|DROP\\s+INDEX[\\s\\S]*?\\s+ON)\\s+"
+                    + "([`A-Za-z0-9_.]+)");
+    private static final Pattern DDL_RENAME = Pattern.compile(
+            "(?is)^\\s*RENAME\\s+TABLE\\s+([`A-Za-z0-9_.]+)");
 
     @Resource
     private BinlogProperties props;
@@ -123,6 +134,8 @@ public class BinlogClientManager {
         private volatile boolean running = false;
         private volatile String currentFile = "";
         private volatile long currentPos = 0;
+        private volatile String startFile;
+        private volatile long startPos;
 
         ClientRunner(DsDatasource ds) {
             this.ds = ds;
@@ -131,10 +144,38 @@ public class BinlogClientManager {
 
         void updateTasks(List<SyncTask> list) {
             Map<String, SyncTask> map = new LinkedHashMap<>();
+            String oldFile = startFile;
+            long oldPos = startPos;
+            String newFile = null;
+            long newPos = 0;
             for (SyncTask task : list) {
                 map.put(ds.getDbName() + "." + task.getSourceTable(), task);
+                String file = task.getBaselineBinlogFile();
+                Long pos = task.getBaselineBinlogPos();
+                if (file != null && pos != null) {
+                    if (newFile == null || file.compareTo(newFile) < 0
+                            || (file.equals(newFile) && pos < newPos)) {
+                        newFile = file;
+                        newPos = pos;
+                    }
+                }
             }
             tasks = map;
+            startFile = newFile;
+            startPos = newPos;
+
+            // 基线位点变化时断开当前连接，让 loop 从新位点重连
+            boolean changed = oldFile == null ? newFile != null
+                    : !oldFile.equals(newFile) || oldPos != newPos;
+            if (changed && running) {
+                BinaryLogClient c = client;
+                if (c != null) {
+                    try {
+                        c.disconnect();
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
         }
 
         void start() {
@@ -166,9 +207,15 @@ public class BinlogClientManager {
                     c.setServerId(serverId);
                     c.setKeepAlive(true);
                     c.setKeepAliveInterval(10000);
+                    if (startFile != null) {
+                        c.setBinlogFilename(startFile);
+                        c.setBinlogPosition(startPos);
+                    }
                     c.registerEventListener(this::onEvent);
                     client = c;
-                    log.info("binlog 连接 {}:{} serverId={}", ds.getHost(), ds.getPort(), serverId);
+                    log.info("binlog 连接 {}:{} serverId={} 起点={}:{}",
+                            ds.getHost(), ds.getPort(), serverId,
+                            startFile == null ? "latest" : startFile, startPos);
                     c.connect();
                 } catch (Throwable e) {
                     if (!running) {
@@ -309,22 +356,50 @@ public class BinlogClientManager {
         }
 
         private void handleQuery(String database, String sql) {
-            if (sql == null) {
+            String table = ddlTable(sql);
+            if (table == null) {
                 return;
             }
-            String upper = sql.trim().toUpperCase();
-            if (!(upper.startsWith("ALTER") || upper.startsWith("DROP") || upper.startsWith("TRUNCATE")
-                    || upper.startsWith("CREATE") || upper.startsWith("RENAME"))) {
-                return;
-            }
-            log.warn("检测到 DDL，暂停相关同步任务：{}", sql);
+            boolean paused = false;
             for (SyncTask task : tasks.values()) {
-                if (sql.contains(task.getSourceTable())) {
+                if (table.equalsIgnoreCase(task.getSourceTable())) {
                     task.setStatus("paused");
                     task.setLastError("检测到 DDL，任务已暂停：" + sql);
                     syncTaskMapper.updateById(task);
+                    paused = true;
                 }
             }
+            if (paused) {
+                log.warn("检测到源表 DDL，暂停相关同步任务：{}", sql);
+            } else {
+                log.debug("忽略非源表 DDL：{}", sql);
+            }
+        }
+
+        /** 只返回 DDL 实际作用的表名；目标表 DDL 不会误伤源表任务。 */
+        private String ddlTable(String sql) {
+            if (sql == null) {
+                return null;
+            }
+            Matcher m = DDL_TABLE.matcher(sql);
+            if (m.find()) {
+                return cleanTable(m.group(1));
+            }
+            m = DDL_INDEX.matcher(sql);
+            if (m.find()) {
+                return cleanTable(m.group(1));
+            }
+            m = DDL_RENAME.matcher(sql);
+            if (m.find()) {
+                return cleanTable(m.group(1));
+            }
+            return null;
+        }
+
+        private String cleanTable(String raw) {
+            String s = raw.replace("`", "").replace("\"", "");
+            int dot = s.lastIndexOf('.');
+            return dot >= 0 ? s.substring(dot + 1) : s;
         }
     }
 

@@ -74,7 +74,7 @@ npm run build     # 生产构建到 dist/
 - **新记录 ID。** 由后端生成（MyBatis-Plus `IdType.ASSIGN_UUID`）。前端创建时不传 `id`，用后端返回的实体（含生成 UUID 主键）更新本地缓存。
 - **定时表达式。** 统一使用 Quartz 6 段 cron（如 `0 0 2 * * ?`），后端会校验；前端无本地校验。
 - **性能配置。** worker / batch size / target 索引策略存 `sys_config`，由前端「系统管理 → 性能配置」维护；默认 6 / 5000 / rebuild，下一次任务生效。worker 不再设硬上限。
-- **实时同步。** 批量任务之外，`sync_task` 通过嵌入式 binlog 客户端读取源表 binlog，把 INSERT/UPDATE/DELETE 脱敏后应用到目标表；要求源表有主键、目标表字段一致；DDL 会暂停任务。字符脱敏是确定性的，支持幂等重放。
+- **实时同步。** 批量任务之外，`sync_task` 通过嵌入式 binlog 客户端读取源表 binlog，把 INSERT/UPDATE/DELETE 脱敏后应用到目标表。同步任务必须选择一条已成功的 target 全量脱敏任务作为基线：`mask_task` 在 target 执行开始前记录 `binlog_file/binlog_pos`，CDC 从该位点消费。要求源表有主键、目标表字段一致；DDL 会暂停任务。字符脱敏是确定性的，支持幂等重放。
 
 ## 编辑约定
 
