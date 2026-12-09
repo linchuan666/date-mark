@@ -2,7 +2,7 @@ spring:
   application:
     name: datamask-backend
   profiles:
-    active: dev,local      # local 为本机私有配置（application-local.yml，不提交）
+    active: dev
   jackson:
     date-format: yyyy-MM-dd HH:mm:ss
     time-zone: GMT+8
@@ -58,10 +58,12 @@ jwt:
 datamask:
   crypto:
     secret: datamask-field-encrypt-secret-please-change-0123456789
-  # CDC provider：embedded（嵌入式 binlog，开发 fallback）/ canal（生产推荐）
+  # CDC 基线位点：target 全量开始前用复制账号执行 SHOW MASTER STATUS
   cdc:
-    provider: embedded
-  # Canal 客户端（provider=canal 时启用）
+    baseline:
+      username: cdc
+      password: ""
+  # Canal 客户端（实时同步唯一实现）
   canal:
     enabled: false
     host: 127.0.0.1
@@ -71,13 +73,6 @@ datamask:
     password: ""
     batch-size: 200
     timeout-ms: 1000
-    retry-backoff-ms: 5000
-  # 嵌入式 binlog（provider=embedded 时启用）
-  binlog:
-    enabled: false
-    username: cdc
-    password: ""
-    server-id: 1234
     retry-backoff-ms: 5000
   # 大表脱敏引擎参数（千万级表按批处理）
   mask:

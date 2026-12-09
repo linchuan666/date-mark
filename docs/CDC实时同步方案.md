@@ -1,7 +1,8 @@
-# CDC 实时同步方案（嵌入式 binlog 客户端）
+# CDC 实时同步方案（Canal）
 
 > 目标：源表发生 INSERT / UPDATE / DELETE 后，目标表按脱敏规则实时同步，不做全表扫描。
-> 实现方式：后端内嵌 `mysql-binlog-connector-java`，直接读取源库 binlog；不依赖 Canal Server、不依赖 Kafka。
+>
+> 实现方式：Canal Server 伪装成 MySQL slave 订阅源库 binlog，DataMask 后端通过 Canal TCP 客户端消费事件，脱敏后写入目标表。
 
 ---
 
@@ -9,7 +10,7 @@
 
 ```text
 全量基线：
-  mask_task（target 模式）开始前记录 SHOW MASTER STATUS
+  mask_task（target 模式）开始前执行 SHOW MASTER STATUS
   → mask_task.binlog_file / binlog_pos
 
 增量同步：
@@ -19,8 +20,11 @@
 源 MySQL（binlog ROW/FULL）
   │
   ▼
-BinlogClientManager（每个数据源一个连接，从基线位点开始）
-  │  行变更事件：INSERT / UPDATE / DELETE
+Canal Server（独立进程，默认 11111）
+  │  binlog 事件
+  ▼
+CanalClientManager（Spring Boot 内，Canal TCP 客户端）
+  │  INSERT / UPDATE / DELETE
   ▼
 SyncApplier
   │  1. 对 after 镜像按字段规则脱敏
@@ -31,11 +35,15 @@ SyncApplier
 目标表（同库或同实例其他库）
 ```
 
-为什么不用 Canal / Kafka：
+职责划分：
 
-- Canal Server 需要额外部署和内存，测试服务器只有 2G；
-- Kafka 对“单一下游目标表”过重；
-- 嵌入式客户端只依赖 JDBC，部署最简单。
+| 组件 | 职责 |
+|---|---|
+| Canal Server | 连接源库、拉取并解析 binlog、维护 destination 位点 |
+| `CanalClientManager` | 订阅 destination、解析 `CanalEntry`、按源表路由到同步任务 |
+| `SyncApplier` | 字段脱敏、主键幂等写入、checkpoint 更新 |
+| `SyncTaskService` | 同步任务 CRUD、启停、调用 `CdcManager.reload()` |
+| `MaskEngine` | target 全量脱敏，并在开始前记录基线位点 |
 
 ---
 
@@ -56,40 +64,67 @@ GRANT REPLICATION SLAVE, REPLICATION CLIENT ON *.* TO 'cdc'@'%';
 FLUSH PRIVILEGES;
 ```
 
-后端配置（生产推荐 Canal）：
+> `cdc` 账号只用于复制和记录基线位点，不需要源表业务读写权限。
+> 目标表写入使用同步任务复用的数据源账号。
+
+---
+
+## 3. 配置
+
+### 3.1 application.yml
 
 ```yaml
 datamask:
+  # target 全量开始前记录基线位点
   cdc:
-    provider: canal          # canal | embedded
+    baseline:
+      username: cdc
+      password: ""
+  # Canal 客户端
   canal:
-    enabled: true
-    host: 127.0.0.1          # Canal Server 地址
+    enabled: false
+    host: 127.0.0.1
     port: 11111
     destination: example
     username: ""
     password: ""
+    batch-size: 200
+    timeout-ms: 1000
+    retry-backoff-ms: 5000
 ```
 
-开发/单机 fallback 可以切换：
+### 3.2 开发配置 application-dev.yml
 
 ```yaml
 datamask:
   cdc:
-    provider: embedded
-  binlog:
+    baseline:
+      username: cdc
+      password: <CDC_PASSWORD>
+  canal:
     enabled: true
-    username: cdc
-    password: 你的密码
-    server-id: 1234
+    host: 127.0.0.1
+    port: 11111
+    destination: example
 ```
 
-> Canal Server 可以部署在本机，也可以部署在独立 Linux 服务器；生产建议独立 2C4G。
-> 本机 Canal 部署步骤见 `docs/本机Canal运行指南.md`。
+开发环境直接使用 `application-dev.yml`。
+生产环境使用 `application-prod.yml` + 环境变量。
+
+### 3.3 Canal Server
+
+本机部署步骤见 [`本机Canal运行指南.md`](本机Canal运行指南.md)。
+
+生产建议：
+
+- 独立 Linux 服务器，2C4G 起；
+- `file-instance.xml` 或 HA 模式；
+- ZooKeeper 按需启用；
+- destination 与同步任务一一对应，避免位点互相影响。
 
 ---
 
-## 3. 数据模型
+## 4. 数据模型
 
 ### sync_task
 
@@ -116,7 +151,7 @@ datamask:
 
 ---
 
-## 4. 事件处理
+## 5. 事件处理
 
 | 源事件 | 目标操作 |
 |---|---|
@@ -134,67 +169,88 @@ datamask:
 
 ---
 
-## 5. 位点与恢复
+## 6. 位点与恢复
 
 正确顺序：
 
 ```text
-记录 P0（全量开始前） → 跑全量 target 脱敏 → 从 P0 开始 CDC
+记录 P0（全量开始前）
+   ↓
+跑 target 模式全量脱敏
+   ↓
+全量完成
+   ↓
+Canal 从 P0 开始消费
 ```
 
-- 不能从“全量结束时间”之后开始，否则全量期间的变更会丢失；
-- 从 P0 重放全量期间的变更，按主键幂等修正目标表；
-- `mask_task` 在 target 模式开始执行前记录 `binlog_file` / `binlog_pos`；
+- `mask_task` 在 target 模式开始执行前记录 `SHOW MASTER STATUS` 到 `binlog_file` / `binlog_pos`；
 - 同步任务创建时从选中的 `mask_task` 复制基线位点；
-- `sync_checkpoint` 记录已应用的位点，崩溃后重放；
-- 目前使用 file + position；GTID 字段已预留。
+- `sync_checkpoint` 记录每个任务已应用的位点；
+- 目标事务提交后更新 checkpoint，崩溃后从最近位点重放；
+- 字符脱敏确定性强，重放按主键幂等。
+
+### 当前实现的重要限制
+
+`CanalClientManager` 通过 `CanalConnector.subscribe()` 订阅 destination，**实际消费位点由 Canal Server 的 meta 决定**，客户端不会按 `sync_task.baseline_*` 自动 seek。
+
+因此：
+
+- 新建同步任务时，要保证 Canal Server 当前位点**不晚于**任务基线，否则基线到当前位点之间的变更会缺失；
+- 生产环境建议一个 destination 只服务一个同步任务；
+- 或者在上线流程中把 Canal destination 位点重置到任务基线后再启动；
+- `sync_checkpoint` 与 Canal meta 是两套位点：前者用于任务级记录，后者决定实际消费位置。
+
+后续可以增加 Canal Admin API 或直接管理 `meta.dat` 来做到按任务基线 seek。
 
 ---
 
-## 6. DDL
+## 7. DDL
 
-检测到 `ALTER / DROP / TRUNCATE / CREATE / RENAME`：
+检测到源表 DDL：
 
-- 将相关同步任务置为 `paused`；
-- 记录 `last_error`；
+- `ALTER / DROP / TRUNCATE / CREATE / RENAME`；
+- 相关同步任务自动置为 `paused`；
+- `last_error` 记录 SQL；
 - 人工确认目标表结构后重新启动。
 
 不自动同步 DDL。
 
 ---
 
-## 7. 使用
+## 8. 使用
 
 1. 源库创建 `cdc` 账号；
-2. 后端 `datamask.binlog.enabled=true`，填入账号密码；
-3. 重启后端，重新登录；
-4. 先执行一条 **target 模式的全量脱敏任务**（失败、inplace、未记录位点的任务不能作为基线）；
-5. 「运维中心 → 实时同步」选择这条全量任务作为基线；
-6. 启动同步任务；
-7. 对源表执行 INSERT / UPDATE / DELETE，目标表按规则同步。
+2. 启动 Canal Server；
+3. 配置 `datamask.canal.enabled=true` 和 `datamask.cdc.baseline` 账号；
+4. 重启后端；
+5. 先执行一条 **target 模式的全量脱敏任务**（失败、inplace、未记录位点的任务不能作为基线）；
+6. 「运维中心 → 实时同步」选择这条全量任务作为基线；
+7. 启动同步任务；
+8. 对源表执行 INSERT / UPDATE / DELETE，目标表按规则同步。
 
 > 老的全量任务如果没有 `binlog_file/binlog_pos`，需要重新执行一次；全量开始时后端会自动记录基线位点。
 
 ---
 
-## 8. 当前限制
+## 9. 当前限制
 
-- 每个数据源一个 binlog 连接；暂未做 HA；
-- 目标表需提前建好，结构与源表一致；
+- 单消费者，未做多个 Canal 实例的 HA 协调；
+- 事件逐条应用，千万级高并发需要批量提交/背压；
 - 只处理 INSERT / UPDATE / DELETE；
-- DDL 暂停，不自动迁移；
-- 复杂数据类型（BLOB/JSON/特殊字符集）需要额外验证；
-- 事件目前逐条应用，后续可做批量提交、按主键分片并行；
-- 目标表与源表同实例时，目标写入会产生额外 binlog，需监控磁盘和 IO；
-- 千万级持续写入场景需要压测事件吞吐和目标库 IOPS。
+- 源表必须有主键；
+- 目标表需提前建好；
+- 复杂类型（BLOB/JSON/特殊字符集）需额外验证；
+- 目标表与源表同实例时，目标写入也会产生 binlog，注意磁盘/IO；
+- Canal Server 的位点与任务基线需要人工对齐（见第 6 节）。
 
 ---
 
-## 9. 后续演进
+## 10. 后续演进
 
 1. 批量应用 + 有界队列 + 背压；
 2. 多表/多任务按主键哈希并行；
-3. 分布式部署：同一源库只允许一个消费者（数据库锁/Redis 领导选举）；
+3. 分布式部署：同一源库只允许一个 Canal 消费者（数据库锁/Redis 领导选举）；
 4. 低频对账（Quartz）按主键范围抽样修复；
 5. 指标：lag、events/s、apply latency、错误率、队列长度；
-6. GTID 位点与断点恢复完善。
+6. GTID 位点与断点恢复完善；
+7. Canal Admin API / 动态 destination 管理。

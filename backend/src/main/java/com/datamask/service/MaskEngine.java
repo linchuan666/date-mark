@@ -2,7 +2,7 @@ package com.datamask.service;
 
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.datamask.common.util.AesEncryptor;
-import com.datamask.config.BinlogProperties;
+import com.datamask.config.CdcBaselineProperties;
 import com.datamask.config.MaskEngineProperties;
 import com.datamask.domain.po.DsDatasource;
 import com.datamask.domain.po.MaskRule;
@@ -104,7 +104,7 @@ public class MaskEngine {
     @Resource
     private ConfigService configService;
     @Resource
-    private BinlogProperties binlogProps;
+    private CdcBaselineProperties baselineProps;
 
     /** 单值脱敏入口，供实时同步等复用。 */
     public Object maskValue(MaskRule rule, Object value) {
@@ -208,23 +208,23 @@ public class MaskEngine {
     }
 
     /**
-     * 记录 target 全量开始前的 binlog 位点，作为实时同步的基线。
-     * 使用独立的 cdc 复制账号执行 SHOW MASTER STATUS，不依赖数据源业务账号。
+     * 记录 target 全量开始前的 binlog 位点，作为 Canal 实时同步的基线。
+     * 使用独立的复制账号执行 SHOW MASTER STATUS，不依赖数据源业务账号。
      */
     private void captureBaseline(MaskTask task, DsDatasource ds) {
         if (ds.getHost() == null || ds.getPort() == null) {
             log.warn("记录基线位点失败 task={}：数据源缺少 host/port", task.getId());
             return;
         }
-        if (binlogProps.getUsername() == null || binlogProps.getUsername().isBlank()) {
-            log.warn("记录基线位点失败 task={}：未配置 datamask.binlog.username", task.getId());
+        if (baselineProps.getUsername() == null || baselineProps.getUsername().isBlank()) {
+            log.warn("记录基线位点失败 task={}：未配置 datamask.cdc.baseline.username", task.getId());
             return;
         }
         String url = "jdbc:mysql://" + ds.getHost() + ":" + ds.getPort()
                 + "/?useUnicode=true&characterEncoding=utf8&useSSL=false"
                 + "&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true";
         try (Connection conn = DriverManager.getConnection(url,
-                binlogProps.getUsername(), binlogProps.getPassword());
+                baselineProps.getUsername(), baselineProps.getPassword());
              Statement st = conn.createStatement();
              ResultSet rs = st.executeQuery("SHOW MASTER STATUS")) {
             if (rs.next()) {

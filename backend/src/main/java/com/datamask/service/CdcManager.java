@@ -1,8 +1,8 @@
 package com.datamask.service;
 
 /**
- * CDC provider 抽象：embedded binlog 客户端或 Canal 客户端。
- * <p>由 datamask.cdc.provider=embedded|canal 选择具体实现。</p>
+ * 实时同步 CDC 管理器。
+ * <p>当前唯一实现为 {@link CanalClientManager}，由 Canal Server 消费 MySQL binlog。</p>
  */
 public interface CdcManager {
 

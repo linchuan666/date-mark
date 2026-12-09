@@ -17,7 +17,7 @@
 | 敏感数据发现 | 内置 + 自定义正则规则；任务支持立即执行与 Quartz cron；命中结果落库；行数支持元数据估算与按需精确统计（每表 3 秒超时） |
 | 数据脱敏 | 字段级规则映射；`target`（复制到目标表）/ `inplace`（原地回写）两种模式；分批执行、进度持久化、失败续跑、全量/轻量备份 |
 | 任务调度 | Quartz JDBC JobStore，11 张 `QRTZ_*` 表；启动时恢复调度、清理孤儿触发器 |
-| 实时同步 | 基于嵌入式 binlog 客户端的 INSERT / UPDATE / DELETE 增量同步，按字段规则脱敏后写入目标表；支持启停、位点记录、DDL 自动暂停 |
+| 实时同步 | 基于 Canal Server 的 INSERT / UPDATE / DELETE 增量同步，按字段规则脱敏后写入目标表；支持启停、位点记录、DDL 自动暂停。另提供 Flink CDC 实验链路（Flink SQL MySQL CDC Source + JDBC Sink） |
 | 认证鉴权 | JWT（access + refresh）；`@RequirePermission` 接口级 RBAC（用户 / 角色 / 菜单按钮） |
 | 多租户 | 数据带 `tenantId`，前端按当前租户过滤（后端数据级隔离仍待补齐，见已知问题） |
 | 性能配置 | 前端「系统管理 → 性能配置」可调 worker / batch size / 索引策略，存 `sys_config`，下一次任务生效 |
@@ -52,9 +52,13 @@ DateMark/
 │   │   └── dto/                 # 请求 DTO
 │   ├── src/main/resources/      # application*.yml
 │   └── sql/init.sql             # 建库建表 + 种子数据 + Quartz 表（幂等）
+├── flink-lab/                   # Flink CDC 轻量实验配置（SQL / MySQL / Pipeline YAML）
 ├── docs/
 │   ├── 当前实现状态-2026-12-02.md   # 本次版本快照的详细状态与问题清单
 │   ├── 开发计划.md                  # M0–M9 路线图与进度
+│   ├── CDC实时同步方案.md           # Canal 实时同步方案
+│   ├── 本机Canal运行指南.md         # 本机 Canal Server 部署
+│   ├── FlinkCDC实践指南.md          # Flink CDC 本机实测与 Windows 补丁
 │   └── wiki/                        # 早期代码 Wiki（部分已过时，见文首声明）
 ├── CHANGELOG.md
 └── CLAUDE.md
@@ -112,6 +116,9 @@ npm run build      # 生产构建到 dist/
 | [backend/README.md](backend/README.md) | 后端包结构、接口清单、鉴权、调度、脱敏引擎、配置说明 |
 | [docs/当前实现状态-2026-12-02.md](docs/当前实现状态-2026-12-02.md) | 本次快照的完整实现状态、验证结果与已知问题（含文件定位） |
 | [docs/开发计划.md](docs/开发计划.md) | M0–M9 里程碑与当前进度 |
+| [docs/CDC实时同步方案.md](docs/CDC实时同步方案.md) | Canal 实时同步架构、位点与 DDL 处理 |
+| [docs/本机Canal运行指南.md](docs/本机Canal运行指南.md) | 本机 Canal Server 从零部署 |
+| [docs/FlinkCDC实践指南.md](docs/FlinkCDC实践指南.md) | Flink CDC 1.20 + CDC 3.5 本机实测、Windows 补丁与 Flink SQL 脱敏 |
 | [docs/wiki/](docs/wiki/README.md) | 早期代码 Wiki（部分内容已过时，以本文档与当前实现状态为准） |
 | [CLAUDE.md](CLAUDE.md) | 面向 Claude Code 的开发指引 |
 

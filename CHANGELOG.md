@@ -11,10 +11,11 @@
 - target 模式新增 `target-index-mode`：`keep` / `drop` / `rebuild`，支持写入前删除二级索引、写完后统一重建；新增 `[METRICS] type=index_plan/index_rebuild` 日志与结果字段。
 - 新增前端「系统管理 → 性能配置」页面：可调整 worker 数、batch size、索引策略，默认 6 / 5000 / rebuild；配置存 `sys_config`，下一次任务生效。
 - 移除 worker 硬上限；不同 MySQL 规格可按实际能力配置。
-- 新增实时同步（CDC）：嵌入式 binlog 客户端直接读取源库 binlog，按字符脱敏规则把 INSERT/UPDATE/DELETE 实时应用到目标表；新增 `sync_task` / `sync_checkpoint`、启停接口与前端「运维中心 → 实时同步」页面；DDL 自动暂停。
-- 新增 `scripts/cdc_user.sql` 复制账号脚本；实时同步不依赖 Canal Server / Kafka。
-- 实时同步改为选择一条已成功的 target 全量脱敏任务作为基线：`mask_task` 在全量开始前记录 binlog 位点，CDC 从该位点消费；前端同步任务第一步改为选择脱敏任务。
-- CDC 增加 provider 抽象：`datamask.cdc.provider=canal`（生产，Canal TCP）或 `embedded`（开发 fallback）；新增 `docs/本机Canal运行指南.md`。
+- 新增实时同步（Canal）：Canal Server 订阅源库 binlog，`CanalClientManager` 消费 INSERT/UPDATE/DELETE，按字符脱敏规则写入目标表；新增 `sync_task` / `sync_checkpoint`、启停接口与前端「运维中心 → 实时同步」页面；DDL 自动暂停。
+- 新增 `scripts/cdc_user.sql` 复制账号脚本；实时同步依赖 Canal Server。
+- 实时同步改为选择一条已成功的 target 全量脱敏任务作为基线：`mask_task` 在全量开始前记录 binlog 位点，Canal 从该位点消费；前端同步任务第一步改为选择脱敏任务。
+- CDC 统一使用 Canal；新增 `docs/本机Canal运行指南.md`。
+- 新增 Flink CDC 1.20.1 + Flink CDC 3.5.0 本机实验链路：Flink SQL 的 MySQL CDC Source → 脱敏表达式 → JDBC Sink，实测 INSERT / UPDATE / DELETE 同步；新增 `docs/FlinkCDC实践指南.md` 与 `flink-lab/` 配置。记录 Windows 下 Flink 脚本补丁、TaskManager 工作目录、REGEXP_REPLACE 不支持捕获组等问题。
 - 发现任务详情新增「精确统计」：异步对任务选中的表执行 `COUNT(*)`，每表最多等待 3 秒；超时或非 MySQL / StarRocks / Oracle 数据源自动回退为元数据估算值。
 - 「扫描行数」标签更正为「估算行数」，并新增「精确行数 / 统计行数（含估算）」展示。
 - 脱敏任务详情与列表新增「实际处理行数」（`processed_rows`）展示。

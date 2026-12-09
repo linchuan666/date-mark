@@ -14,7 +14,6 @@ import com.google.protobuf.InvalidProtocolBufferException;
 import jakarta.annotation.PreDestroy;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
@@ -30,12 +29,12 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Canal TCP 客户端：生产 CDC provider。
- * <p>通过 datamask.cdc.provider=canal 启用；embedded 客户端作为开发 fallback。</p>
+ * Canal TCP 客户端：DataMask 唯一 CDC 实现。
+ * <p>由 Canal Server 伪装成 MySQL slave 读取 binlog，本类负责订阅、解析事件并交给
+ * {@link SyncApplier} 写入目标表。通过 {@code datamask.canal.enabled=true} 启用。</p>
  */
 @Slf4j
 @Component
-@ConditionalOnProperty(name = "datamask.cdc.provider", havingValue = "canal")
 public class CanalClientManager implements CdcManager {
 
     private static final Pattern DDL_TABLE = Pattern.compile(

@@ -172,14 +172,16 @@ Canal 已连接 / COM_BINLOG_DUMP
 
 ---
 
-## 7. 后端切换 provider
+## 7. 后端 Canal 配置
 
-`application-local.yml`（不提交）：
+`application-dev.yml`：
 
 ```yaml
 datamask:
   cdc:
-    provider: canal
+    baseline:
+      username: cdc
+      password: <CDC_PASSWORD>
   canal:
     enabled: true
     host: 127.0.0.1
@@ -190,8 +192,6 @@ datamask:
 ```
 
 重启后端，重新登录，创建/启动同步任务。
-
-`datamask.cdc.provider=embedded` 可以切回嵌入式客户端。
 
 ---
 
