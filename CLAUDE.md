@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-> 版本：`v2026.12.02`（2026-12-02 快照）。当前实现状态与已知问题见 `docs/当前实现状态-2026-12-02.md`。
+> 版本：`v2026.12.02`（2026-12-02 快照）。当前实现状态与已知问题见 `docs/archive/当前实现状态-2026-12-02.md`。
 
 ## 项目概述
 
@@ -89,4 +89,4 @@ npm run build     # 生产构建到 dist/
 ## 安全注意
 
 - `application*.yml` 当前含开发期密钥/口令；不要在输出、日志或文档中复述其值，生产前应迁移到环境变量或配置中心。
-- 已知高风险：`role_key='admin'` 提权、refresh token 可当 access token、登出无吊销、租户隔离未落库。详见 `docs/当前实现状态-2026-12-02.md`。
+- 已知高风险：`role_key='admin'` 提权、refresh token 可当 access token、登出无吊销、租户隔离未落库。详见 `docs/archive/当前实现状态-2026-12-02.md`。

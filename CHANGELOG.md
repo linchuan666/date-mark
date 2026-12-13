@@ -19,6 +19,7 @@
 - 发现任务详情新增「精确统计」：异步对任务选中的表执行 `COUNT(*)`，每表最多等待 3 秒；超时或非 MySQL / StarRocks / Oracle 数据源自动回退为元数据估算值。
 - 「扫描行数」标签更正为「估算行数」，并新增「精确行数 / 统计行数（含估算）」展示。
 - 脱敏任务详情与列表新增「实际处理行数」（`processed_rows`）展示。
+- 清理旧前端模拟脱敏代码与空目录；移除未使用的 Jasypt 依赖与配置；Swagger 路径加入 JWT 白名单；过期 Wiki、开发计划和 12-02 快照归档到 `docs/archive/`。
 
 ---
 
@@ -47,13 +48,13 @@
   - 发现 / 脱敏任务支持 cron 计划修改。
 - **工程与文档**
   - 清理历史残留：`executor/`、空的 `mapper/MaskRule.xml`、嵌套的 `backend/datamask-backend/`。
-  - 新增根 `README.md`、`backend/README.md`、本 `CHANGELOG.md`、`docs/当前实现状态-2026-12-02.md`。
-  - 更新 `CLAUDE.md`、`docs/wiki/README.md`、`docs/开发计划.md` 至当前状态。
+  - 新增根 `README.md`、`backend/README.md`、本 `CHANGELOG.md`、`docs/archive/当前实现状态-2026-12-02.md`。
+  - 更新 `CLAUDE.md`、`docs/archive/wiki/README.md`、`docs/archive/开发计划.md` 至当前状态。
 
 ### 已知问题
 
 本次为快照版本，未修复扫描发现的问题。完整清单（含文件行号）见
-[`docs/当前实现状态-2026-12-02.md`](docs/当前实现状态-2026-12-02.md)，主要包括：
+[`docs/archive/当前实现状态-2026-12-02.md`](docs/archive/当前实现状态-2026-12-02.md)，主要包括：
 
 - `role_key='admin'` 提权路径；配置密钥/口令未外部化。
 - 租户隔离仅在前端过滤；refresh token 未校验类型；登出无吊销。

@@ -125,7 +125,6 @@ flink-lab/
 ├── mysql/my.ini
 ├── scripts/init-lab.sql
 ├── sql/mysql-cdc-masked.sql
-└── pipelines/mysql-to-mysql-masked.yaml
 ```
 
 > 不要把 JDK、Flink、CDC 的二进制提交到 Git。

@@ -38,13 +38,6 @@ mybatis-plus:
     db-config:
       id-type: assign_uuid    # 主键默认用 UUID（和前端约定一致）
 
-# 加解密配置项用的jasypt
-jasypt:
-  encryptor:
-    password: com.junjie  # 密钥从环境变量获取
-    algorithm: PBEWithHMACSHA512ANDAES_256  # 推荐使用强加密算法
-    iv-generator-classname: org.jasypt.iv.RandomIvGenerator
-
 # JWT 配置
 jwt:
   # 签名密钥：HS256 要求至少 32 字节，生产环境务必改成随机值并从环境变量注入

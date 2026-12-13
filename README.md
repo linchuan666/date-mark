@@ -25,7 +25,7 @@
 ## 技术栈
 
 - **前端**：Vue 3.5 `<script setup>`、vue-router 4（hash）、Vite 6、自研 `reactive` store（无 Pinia）
-- **后端**：Spring Boot 3.3.5、MyBatis-Plus 3.5.7、MySQL 8、Quartz、JJWT、Jasypt、springdoc-openapi
+- **后端**：Spring Boot 3.3.5、MyBatis-Plus 3.5.7、MySQL 8、Quartz、JJWT、springdoc-openapi（Swagger）
 - **运行时**：JDK 21 LTS、Maven 3.9+、Node.js ≥ 18
 
 ## 目录结构
@@ -52,14 +52,12 @@ DateMark/
 │   │   └── dto/                 # 请求 DTO
 │   ├── src/main/resources/      # application*.yml
 │   └── sql/init.sql             # 建库建表 + 种子数据 + Quartz 表（幂等）
-├── flink-lab/                   # Flink CDC 轻量实验配置（SQL / MySQL / Pipeline YAML）
+├── flink-lab/                   # Flink CDC 轻量实验配置（SQL / MySQL）
 ├── docs/
-│   ├── 当前实现状态-2026-12-02.md   # 本次版本快照的详细状态与问题清单
-│   ├── 开发计划.md                  # M0–M9 路线图与进度
 │   ├── CDC实时同步方案.md           # Canal 实时同步方案
 │   ├── 本机Canal运行指南.md         # 本机 Canal Server 部署
 │   ├── FlinkCDC实践指南.md          # Flink CDC 本机实测与 Windows 补丁
-│   └── wiki/                        # 早期代码 Wiki（部分已过时，见文首声明）
+│   └── archive/                     # 历史快照、旧 Wiki、旧开发计划
 ├── CHANGELOG.md
 └── CLAUDE.md
 ```
@@ -114,20 +112,20 @@ npm run build      # 生产构建到 dist/
 |---|---|
 | [CHANGELOG.md](CHANGELOG.md) | 版本与时间记录 |
 | [backend/README.md](backend/README.md) | 后端包结构、接口清单、鉴权、调度、脱敏引擎、配置说明 |
-| [docs/当前实现状态-2026-12-02.md](docs/当前实现状态-2026-12-02.md) | 本次快照的完整实现状态、验证结果与已知问题（含文件定位） |
-| [docs/开发计划.md](docs/开发计划.md) | M0–M9 里程碑与当前进度 |
+| [docs/archive/当前实现状态-2026-12-02.md](docs/archive/当前实现状态-2026-12-02.md) | 历史快照：12-02 实现状态、验证结果与已知问题（仅供参考） |
+| [docs/archive/开发计划.md](docs/archive/开发计划.md) | 历史开发计划：M0–M9 里程碑（已归档） |
 | [docs/CDC实时同步方案.md](docs/CDC实时同步方案.md) | Canal 实时同步架构、位点与 DDL 处理 |
 | [docs/本机Canal运行指南.md](docs/本机Canal运行指南.md) | 本机 Canal Server 从零部署 |
 | [docs/FlinkCDC实践指南.md](docs/FlinkCDC实践指南.md) | Flink CDC 1.20 + CDC 3.5 本机实测、Windows 补丁与 Flink SQL 脱敏 |
-| [docs/wiki/](docs/wiki/README.md) | 早期代码 Wiki（部分内容已过时，以本文档与当前实现状态为准） |
+| [docs/archive/wiki/](docs/archive/wiki/README.md) | 早期代码 Wiki（已归档，内容已过时） |
 | [CLAUDE.md](CLAUDE.md) | 面向 Claude Code 的开发指引 |
 
 ## 已知问题（摘要）
 
-完整清单见 [docs/当前实现状态-2026-12-02.md](docs/当前实现状态-2026-12-02.md)。
+历史完整清单见 [docs/archive/当前实现状态-2026-12-02.md](docs/archive/当前实现状态-2026-12-02.md)。
 
-- **安全**：`role_key='admin'` 可被有角色管理权限的用户利用提权；JWT / Jasypt / AES 密钥与数据库口令当前写在配置文件中；refresh token 未区分类型；登出无吊销；租户隔离仅前端过滤。
+- **安全**：`role_key='admin'` 可被有角色管理权限的用户利用提权；JWT / AES 密钥与数据库口令当前写在配置文件中；refresh token 未区分类型；登出无吊销；租户隔离仅前端过滤。
 - **功能**：自定义 `char` 规则会整串打码；FPE/OPE 为演示算术；目标表每次运行前被 DROP；备份表按源表命名可能冲突；发现任务进度为前端模拟；脱敏样本缓存在重跑后不失效。
-- **工程**：无自动化测试；大量后端文件此前未纳入版本库（本次快照已纳入）；Swagger 未加入鉴权白名单。
+- **工程**：无自动化测试；CORS 未单独配置；大量后端文件此前未纳入版本库（本次快照已纳入）。
 
 > 生产使用前，请先将配置文件中的密钥与口令迁移到环境变量 / 配置中心，并补齐租户数据级隔离。

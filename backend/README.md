@@ -212,7 +212,7 @@ com.datamask
 
 | 文件 | 内容 |
 |---|---|
-| `application.yml` | 端口/context-path、MyBatis-Plus、Jasypt、JWT、字段加密、脱敏引擎参数、Canal / baseline、Quartz |
+| `application.yml` | 端口/context-path、MyBatis-Plus、JWT、字段加密、脱敏引擎参数、Canal / baseline、Quartz |
 | `application-dev.yml` | 开发数据库、Canal、baseline 配置 |
 | `application-prod.yml` | 生产数据源，全部来自环境变量 `DB_*` |
 
@@ -224,7 +224,7 @@ java -jar datamask-backend.jar --spring.profiles.active=prod
 # 需提供 DB_HOST / DB_PORT / DB_NAME / DB_USERNAME / DB_PASSWORD
 ```
 
-> 当前 JWT 密钥、Jasypt 主密码、AES 密钥存在配置文件中。生产环境务必改为环境变量或配置中心注入。
+> 当前 JWT 密钥、AES 密钥存在配置文件中。生产环境务必改为环境变量或配置中心注入。
 
 ---
 
@@ -243,7 +243,7 @@ mvn -DskipTests package      # 打包（target/*.jar）
 
 ## 8. 已知问题
 
-完整的、带文件行号的问题清单见 [`../docs/当前实现状态-2026-12-02.md`](../docs/当前实现状态-2026-12-02.md)。重点：
+完整的、带文件行号的问题清单见 [`../docs/archive/当前实现状态-2026-12-02.md`](../docs/archive/当前实现状态-2026-12-02.md)。重点：
 
 1. `role_key='admin'` 提权路径。
 2. 配置密钥硬编码；默认口令 `admin/admin123`、新用户 `123456`。
@@ -252,4 +252,4 @@ mvn -DskipTests package      # 打包（target/*.jar）
 5. 自定义 `char` 规则整串打码；FPE/OPE 为演示算术。
 6. target 模式每次 DROP 目标表且非原子；备份表按源表命名，任务间可能冲突。
 7. 发现任务同步执行且非并发安全；前端发现进度为本地模拟。
-8. 无测试、无 CORS 配置、Swagger 未放行。
+8. 无测试、无 CORS 配置。

@@ -89,14 +89,6 @@
             <scope>test</scope>
         </dependency>
 
-        <!-- jasypt加密 -->
-        <dependency>
-            <groupId>com.github.ulisesbocchio</groupId>
-            <artifactId>jasypt-spring-boot-starter</artifactId>
-            <version>3.0.5</version>
-        </dependency>
-
-
         <!-- swagger（Spring Boot 3 用 starter 版本） -->
         <dependency>
             <groupId>org.springdoc</groupId>

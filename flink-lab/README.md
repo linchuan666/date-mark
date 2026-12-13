@@ -12,7 +12,6 @@
 | `mysql/my.ini` | 独立 MySQL 实验实例（端口 3307）配置 |
 | `scripts/init-lab.sql` | 创建 `mask_lab`、源表、目标表、`flink` 账号与 10 行种子数据 |
 | `sql/mysql-cdc-masked.sql` | **当前实际运行的作业**：MySQL CDC Source → Flink SQL 脱敏 → JDBC Sink |
-| `pipelines/mysql-to-mysql-masked.yaml` | Flink CDC Pipeline YAML 学习样例；**Flink CDC 3.5 的 MySQL connector 只支持 Source，不能作为 MySQL Sink**，见实践指南第 1 节 |
 
 ## 快速开始
 
