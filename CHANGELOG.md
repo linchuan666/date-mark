@@ -4,7 +4,7 @@
 
 ---
 
-## Unreleased
+## v2026.12.13 — 2026-12-13 10:51（Asia/Shanghai）
 
 - target 模式新增 `parallel-direct` 并行装载：按单列整型主键分区，每个 worker 独立连接 + keyset 分页；`target-parallelism` 可配 1–4，全局信号量限制总 worker 数；非单列/非整型主键自动回退单线程。
 - 脱敏结果新增 `parallelism / partitions / rowsPerSec`，详情页展示并发与吞吐。

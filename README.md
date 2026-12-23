@@ -1,10 +1,17 @@
 # DataMask 数据脱敏平台
 
+![Java](https://img.shields.io/badge/Java-21-orange)
+![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.3.5-brightgreen)
+![MyBatis-Plus](https://img.shields.io/badge/MyBatis--Plus-3.5.7-blue)
+![MySQL](https://img.shields.io/badge/MySQL-8-4479A1)
+![Vue](https://img.shields.io/badge/Vue-3.5-42b883)
+![Vite](https://img.shields.io/badge/Vite-6-646CFF)
+
 企业级数据脱敏控制台。前端 **Vue 3 + Vite**，后端 **Spring Boot 3 + MyBatis-Plus + MySQL 8**。
 
-> **当前版本**：`v2026.12.02`
-> **版本快照时间**：2026-12-02 12:16（Asia/Shanghai）
-> **验证状态**：后端 `mvn -DskipTests compile` ✅ · 前端 `npm run build` ✅
+> **当前版本**：`v2026.12.13`
+> **版本快照时间**：2026-12-13 10:51（Asia/Shanghai）
+> **验证状态**：后端 `mvn -DskipTests compile` ✅ · 前端 `npm run build` ✅（2026-12-23 复核）
 
 ---
 
@@ -117,6 +124,8 @@ npm run build      # 生产构建到 dist/
 | [docs/CDC实时同步方案.md](docs/CDC实时同步方案.md) | Canal 实时同步架构、位点与 DDL 处理 |
 | [docs/本机Canal运行指南.md](docs/本机Canal运行指南.md) | 本机 Canal Server 从零部署 |
 | [docs/FlinkCDC实践指南.md](docs/FlinkCDC实践指南.md) | Flink CDC 1.20 + CDC 3.5 本机实测、Windows 补丁与 Flink SQL 脱敏 |
+| [flink-lab/README.md](flink-lab/README.md) | Flink CDC 实验目录说明 |
+| [scripts/README.md](scripts/README.md) | 脚本目录（CDC 账号、性能采集等）说明 |
 | [docs/archive/wiki/](docs/archive/wiki/README.md) | 早期代码 Wiki（已归档，内容已过时） |
 | [CLAUDE.md](CLAUDE.md) | 面向 Claude Code 的开发指引 |
 
