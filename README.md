@@ -105,6 +105,23 @@ npm run build      # 生产构建到 dist/
 
 浏览器打开 http://localhost:5173 登录即可。生产部署时由 nginx 等反向代理 `/api` 到后端。
 
+## 测试
+
+后端单元测试（不依赖数据库，也不启动 Spring 容器）：
+
+```bash
+cd backend
+mvn test
+# 或只跑工具类测试
+mvn -Dtest=AesEncryptorTest,JwtUtilTest,SecurityUtilTest test
+```
+
+当前覆盖：
+
+- `AesEncryptorTest`：AES-GCM 加解密往返、随机 IV、空值透传、错误密钥拒绝
+- `JwtUtilTest`：access / refresh token 的 claims 与签名校验
+- `SecurityUtilTest`：登录用户 ThreadLocal 上下文的写入、读取与清理
+
 ## 架构要点
 
 - **认证**：`POST /api/auth/login` 返回 access token（30 分钟）与 refresh token（7 天）。前端 access token 仅存内存，refresh token 持久化到 `localStorage`；遇到 401 自动刷新并重放请求。
